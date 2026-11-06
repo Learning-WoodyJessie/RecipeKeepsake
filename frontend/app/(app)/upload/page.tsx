@@ -338,17 +338,21 @@ export default function UploadPage() {
 
   // Direct save mode
   async function handleFileDirect(file: File) {
+    // A video (for people who have it): only its sound is kept. Everything else is saved exactly as before.
+    const asVideo = videoOk && isVideoUpload(file)
+    if (asVideo && videoTooLarge(file)) { setError(VIDEO_TOO_LARGE_MESSAGE); return }
     setProcessing(true)
+    setUploadingVideo(asVideo)
     setError('')
     const form = new FormData()
-    form.append('audio', file)
+    form.append(asVideo ? 'video' : 'audio', file)
     form.append('title', title.trim())
     form.append('memory_type', memoryType)
     form.append('language', language)
     if (narrator) form.append('narrator', narrator)
     if (description.trim()) form.append('description', description.trim())
     try {
-      const result = await api.audio.save(form) as { token: string; transcript_raw?: string; transcript_english?: string }
+      const result = await (asVideo ? api.audio.saveVideo(form) : api.audio.save(form)) as { token: string; transcript_raw?: string; transcript_english?: string }
       setDirectReview({
         token: result.token,
         transcriptRaw: result.transcript_raw ?? '',
@@ -358,6 +362,7 @@ export default function UploadPage() {
       setError((e as Error).message)
     } finally {
       setProcessing(false)
+      setUploadingVideo(false)
     }
   }
 
@@ -717,7 +722,7 @@ export default function UploadPage() {
           >
             <input
               type="file"
-              accept={`audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.oga,.opus,.flac,.aac,.aiff${mode === 'ai' && videoOk ? `,${VIDEO_ACCEPT}` : ''}`}
+              accept={`audio/*,.mp3,.mp4,.m4a,.wav,.webm,.ogg,.oga,.opus,.flac,.aac,.aiff${(mode === 'ai' || mode === 'direct') && videoOk ? `,${VIDEO_ACCEPT}` : ''}`}
               style={{ display: 'none' }}
               disabled={processing}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f) }}
@@ -725,10 +730,10 @@ export default function UploadPage() {
             {processing ? (
               <div>
                 <p style={{ fontSize: '1.1rem', color: 'var(--text2)', marginBottom: '0.5rem' }}>
-                  {mode === 'direct' ? '♪ Saving your keepsake…' : uploadingVideo ? VIDEO_PROCESSING_TITLE : '✨ Listening carefully…'}
+                  {mode === 'direct' ? (uploadingVideo ? VIDEO_PROCESSING_TITLE : '♪ Saving your keepsake…') : uploadingVideo ? VIDEO_PROCESSING_TITLE : '✨ Listening carefully…'}
                 </p>
                 <p style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
-                  {mode === 'direct' ? 'Your audio is being preserved, just a moment' : uploadingVideo ? VIDEO_PROCESSING_NOTE : 'Transcribing, translating, and structuring, about 30–60 seconds'}
+                  {mode === 'direct' ? (uploadingVideo ? VIDEO_PROCESSING_NOTE : 'Your audio is being preserved, just a moment') : uploadingVideo ? VIDEO_PROCESSING_NOTE : 'Transcribing, translating, and structuring, about 30–60 seconds'}
                 </p>
               </div>
             ) : (
@@ -748,7 +753,7 @@ export default function UploadPage() {
                 <p style={{ fontSize: '0.78rem', color: 'var(--accent)', fontWeight: 500 }}>
                   {mode === 'direct' ? '♪ Kept exactly as it is, a gift for the family' : '✦ Best results with clear voice recordings'}
                 </p>
-                {mode === 'ai' && videoOk && (
+                {(mode === 'ai' || mode === 'direct') && videoOk && (
                   <p style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: '0.5rem' }}>{VIDEO_HINT}</p>
                 )}
               </>

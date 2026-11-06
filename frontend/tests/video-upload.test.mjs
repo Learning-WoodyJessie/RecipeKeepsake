@@ -76,10 +76,33 @@ test('the upload page sends videos the video way and everything else exactly as 
   assert.match(up, /isVideoProblemMessage\(e\)/)
 })
 
-test('video only appears in the picker for people who have background capture, on the recipe tab', () => {
+test('video appears in the picker and the hint on the recipe and voice tabs, for people who have background capture', () => {
   const up = read('../app/(app)/upload/page.tsx')
-  assert.match(up, /mode === 'ai' && videoOk \? `,\$\{VIDEO_ACCEPT\}` : ''/)
-  assert.match(up, /mode === 'ai' && videoOk && \(/)
+  assert.match(up, /\(mode === 'ai' \|\| mode === 'direct'\) && videoOk \? `,\$\{VIDEO_ACCEPT\}` : ''/)
+  assert.match(up, /\(mode === 'ai' \|\| mode === 'direct'\) && videoOk && \(/)
   assert.ok(up.includes('{VIDEO_HINT}'))
   assert.ok(up.includes('VIDEO_PROCESSING_TITLE') && up.includes('VIDEO_PROCESSING_NOTE'))
+})
+
+test('the api has a separate call for "Their voice" video, and the audio save is untouched', () => {
+  const api = read('../lib/api.ts')
+  assert.match(api, /saveVideo: \(formData: FormData\) => authFetch\('\/save-video', \{ method: 'POST', body: formData \}\)/)
+  assert.match(api, /save: \(formData: FormData\) => authFetch\('\/save-audio', \{ method: 'POST', body: formData \}\)/)
+})
+
+test('"Their voice" sends a video the video way, and any other file exactly as before', () => {
+  const up = read('../app/(app)/upload/page.tsx')
+  const handler = up.slice(up.indexOf('async function handleFileDirect'), up.indexOf('// Text / photo save mode'))
+  assert.match(handler, /const asVideo = videoOk && isVideoUpload\(file\)/)
+  assert.match(handler, /asVideo && videoTooLarge\(file\)/)
+  assert.match(handler, /form\.append\(asVideo \? 'video' : 'audio', file\)/)
+  assert.match(handler, /asVideo \? api\.audio\.saveVideo\(form\) : api\.audio\.save\(form\)/)
+  assert.match(handler, /setUploadingVideo\(asVideo\)/)
+  assert.match(handler, /finally \{[\s\S]*setUploadingVideo\(false\)/)
+})
+
+test('while a video is being converted on "Their voice", people see that only the voice is saved', () => {
+  const up = read('../app/(app)/upload/page.tsx')
+  assert.match(up, /mode === 'direct' \? \(uploadingVideo \? VIDEO_PROCESSING_TITLE : '♪ Saving your keepsake…'\)/)
+  assert.match(up, /mode === 'direct' \? \(uploadingVideo \? VIDEO_PROCESSING_NOTE : 'Your audio is being preserved, just a moment'\)/)
 })

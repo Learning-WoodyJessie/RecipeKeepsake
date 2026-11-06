@@ -149,6 +149,8 @@ export const api = {
   },
   audio: {
     save: (formData: FormData) => authFetch('/save-audio', { method: 'POST', body: formData }),
+    // A video for "Their voice": the server keeps only its sound. A separate call so the audio save above is untouched.
+    saveVideo: (formData: FormData) => authFetch('/save-video', { method: 'POST', body: formData }),
   },
   text: {
     save: (body: { title: string; text: string; memory_type: string; narrator?: string }) =>

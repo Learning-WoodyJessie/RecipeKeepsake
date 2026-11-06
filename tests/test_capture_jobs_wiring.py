@@ -29,7 +29,7 @@ GOLDEN = json.loads((ROOT / "tests/golden/api_surface_2026-10-26.json").read_tex
 NEW_ENDPOINTS = {
     "GET /features", "GET /capture/jobs", "POST /capture/jobs", "GET /capture/jobs/{job_id}",
     "POST /capture/jobs/{job_id}/save", "POST /capture/jobs/{job_id}/retry", "DELETE /capture/jobs/{job_id}",
-    "POST /capture/jobs/video",
+    "POST /capture/jobs/video", "POST /save-video",
 }
 _client = TestClient(app)
 AUTH = {"Authorization": "Bearer x"}
@@ -72,7 +72,7 @@ class TestExistingApiIsUnchanged:
 
 class TestFeatureOff:
     NEW_PATHS = [("get", "/capture/jobs"), ("get", "/capture/jobs/abc"), ("delete", "/capture/jobs/abc"),
-                 ("post", "/capture/jobs/abc/retry"), ("post", "/capture/jobs/video")]
+                 ("post", "/capture/jobs/abc/retry"), ("post", "/capture/jobs/video"), ("post", "/save-video")]
 
     def test_features_says_no(self):
         sign_in()
