@@ -23,6 +23,10 @@ These are the owner's standing instructions. They override any workflow file, ti
    - **In Progress:** continue it.
    - **Review:** make only the changes the owner asks for.
    - **Any other status:** stop and ask the owner. Don't start the work.
+
+   This rule is about building. Triage and refine change only the ticket, and may run on tickets in
+   New, Needs info, Triage or Refine (see `factory/skills/`).
+
 2. **Work on a branch**, never directly on `main`.
 3. **Never commit without the owner's explicit approval.** Show the diff and the proposed commits
    first, then wait. Approval for one commit doesn't carry over to the next. This applies even where
