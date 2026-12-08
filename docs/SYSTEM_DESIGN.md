@@ -1,6 +1,6 @@
 # Echoes of Home — System Design
 
-*Technical architecture reference. Last updated: 2026-07-07.*
+*Technical architecture reference. Last updated: 2026-07-07. Sections 2, 3 (environment variables), 4 (rate limiting), 5, 6 and the start of 14 were updated from the code on 2026-12-08 (EOH-5); the rest is as of 2026-07-07.*
 
 ---
 
@@ -35,9 +35,11 @@
 | **Database** | Supabase (PostgreSQL 15) | — | Recipe rows, people rows, translations cache, rate limits |
 | **Object storage** | Supabase Storage | — | Private audio bucket, public images bucket |
 | **Transcription** | Google Gemini 2.5 Flash | — | Telugu audio → raw transcript (dialect-aware; handles Telangana/Andhra/Rayalaseema/Hyderabadi) |
+| **Transcription fallback** | OpenAI whisper-1 | — | Used when both Gemini models fail; always auto-detects the language |
 | **Translation (Call A)** | OpenAI GPT-4o | — | Raw Telugu transcript → faithful English |
 | **Structuring (Call B)** | OpenAI GPT-4o | — | English narration → typed recipe JSON |
 | **Image generation** | OpenAI DALL-E 3 | — | Recipe-enriched food photography prompt |
+| **Content moderation** | OpenAI Moderation API | — | Checks the English transcript before structuring |
 | **Multi-language translation** | OpenAI GPT-4o | — | Structured fields → EN/TE/HI/KN/ES/FR |
 | **Deployment** | Railway (Nixpacks) | — | Single container: Python API + Next.js build |
 | **Mobile wrapper** | Capacitor | 8.x | iOS and Android native shell over web app |
@@ -47,32 +49,61 @@
 
 ## 2. Repository Layout
 
+Checked against the code on 2026-12-08.
+
 ```
-RecipeKeepsake/
-│
-├── scripts/
-│   ├── serve.py          ← FastAPI HTTP server (entry point)
-│   └── capture.py        ← CLI capture script (local dev/testing only)
-│
-├── pipeline/             ← 3-stage typed pipeline (pure functions)
-│   ├── models.py         ← TranscriptResult, RecipeData, SavedRecipe dataclasses
-│   ├── transcribe.py     ← Stage 1: audio_path → TranscriptResult
-│   ├── transform.py      ← Stage 2: TranscriptResult → RecipeData
-│   └── persist.py        ← Stage 3: RecipeData + audio → SavedRecipe (Supabase)
-│
-├── prompts/              ← LLM call definitions
-│   ├── llm.py            ← LLMProvider ABC + OpenAIProvider implementation
-│   ├── translate_audio.py      ← Call A system prompt: Telugu → English translation
-│   ├── structure.py      ← Call B system prompt: English → structured JSON
-│   ├── image.py          ← DALL-E 3 prompt builder + image generation
-│   └── translate_fields.py ← Multi-language field translation (EN/TE/HI/KN/ES/FR)
-│
-├── tools/                ← External service wrappers (Supabase, Whisper, config)
-│   ├── storage.py        ← Supabase CRUD: recipes, people, audio, images, translations
-│   ├── whisper.py          ← Whisper API call with glossary injection
-│   ├── glossary.py       ← Telugu cooking glossary loader + hint builder
-│   └── config.py         ← data/config.yaml loader
-│
+pipeline/               ← the capture pipeline, one stage per file
+  transcribe.py         ← Stage 1: audio → TranscriptResult (raw + English, Call A inside)
+  transform.py          ← Stage 2: TranscriptResult → RecipeData (Call B)
+  persist.py            ← Stage 3: RecipeData + audio → saved memory row
+  models.py             ← stage interfaces (TranscriptResult, RecipeData, SavedRecipe)
+
+tools/
+  transcribe.py         ← Gemini 2.5 Flash → Gemini 2.0 Flash → OpenAI whisper-1 fallback chain
+  storage.py            ← Supabase CRUD: memories, people, images, translations, rate limits
+  groups.py             ← family groups: create, join, membership, shared memories
+  jobs.py               ← background capture job state (capture_jobs table)
+  features.py           ← who gets background capture (env allowlist / flag)
+  video.py              ← ffmpeg: keep only the sound of an uploaded video
+  alerts.py             ← email the operator (Resend) when a failure needs a human
+  errors.py             ← any pipeline exception → safe user message
+  glossary.py           ← loads data/telugu_cooking_terms.yaml
+  config.py             ← load_config() — single source; import from here only
+
+prompts/
+  translate_audio.py    ← Call A: Telugu → English (faithful, preserves vagueness, temperature=0)
+  structure.py          ← Call B: English → structured recipe JSON
+  translate_fields.py   ← memory fields → en/te/hi/kn/es/fr, with _SCRIPT_RULES
+  image.py              ← DALL-E 3 with recipe-enriched prompt (vessel/region/garnish/texture)
+  llm.py                ← LLMProvider ABC + OpenAIProvider
+
+scripts/
+  serve.py              ← FastAPI app; serves the API and the built frontend (frontend/out)
+  capture_jobs_api.py   ← background capture: upload once, review the draft later
+  capture_video_api.py  ← video → background capture (sound only)
+  save_video_api.py     ← video → "Their voice" memory (sound only), POST /save-video
+  capture.py            ← CLI pipeline, local development only
+  make_assets.py        ← app icon + splash screen generation
+
+frontend/               ← Next.js 16 static export (output → frontend/out), also wrapped by Capacitor
+  app/  components/  lib/  tests/   (has its own CLAUDE.md / AGENTS.md)
+
+tests/                  ← pytest, all external services mocked; fakes in tests/fakes/
+  evals/                ← live-model evals, excluded by default (-m evals)
+data/
+  config.yaml           ← model per stage, transcription provider, rate limits
+  telugu_cooking_terms.yaml ← glossary injected into transcription + Call A
+  migrations/           ← partial: 001, 003–006 only (EOH-11)
+android/  ios/          ← Capacitor native shells
+```
+
+Root files: `capacitor.config.json` (mobile shell), `nixpacks.toml` (Railway build: Python 3.11, Node 20, ffmpeg, Next.js build), `Procfile` and `railway.json` (start command), `requirements.txt` (pinned Python dependencies), `.github/workflows/ci.yml` (CI).
+
+### Frontend detail
+
+*As of 2026-07-07, not re-checked on 2026-12-08. Several newer components and pages are missing from this list; `frontend/AGENTS.md` and the code are authoritative.*
+
+```
 ├── frontend/             ← Next.js 16 static export (deployed via Railway)
 │   ├── app/
 │   │   ├── layout.tsx        ← Root HTML shell, font imports
@@ -110,19 +141,6 @@ RecipeKeepsake/
 │       ├── hero-home.png         ← Watercolor: recipe book + family photos
 │       ├── hero-people.png       ← Watercolor: grandmother portraits
 │       └── hero-memories.png     ← Watercolor: recipe book + food
-│
-├── data/
-│   ├── config.yaml              ← LLM + transcription model config (gpt-4o, gemini-2.5-flash)
-│   ├── telugu_cooking_terms.yaml ← Cooking glossary (injected into Whisper + LLM)
-│   └── migrations/
-│       ├── 001_add_image_url.sql ← image_url + token columns; storage buckets; RLS
-│       └── 003_rate_limits.sql   ← rate_limits table + increment_rate_limit() function
-│
-├── tests/                ← 97 tests, all mocked (no live API calls)
-├── capacitor.config.json ← Mobile: appId, server.url (Railway), webDir
-├── nixpacks.toml         ← Railway build: Python 3.11 + Node 20 + Next.js build
-├── Procfile              ← Railway start command
-└── requirements.txt      ← Python dependencies
 ```
 
 ---
@@ -174,6 +192,33 @@ RecipeKeepsake/
 **Why single container:** Next.js is built to a static export (`output: 'export'`). No Node.js process is needed at runtime — FastAPI serves the HTML/JS/CSS directly from `frontend/out/`. This avoids a second Railway service and inter-service networking.
 
 **nixpacks.toml forced to Python provider:** Railway detects `package.json` (Capacitor mobile tooling at repo root) before `requirements.txt` and would default to Node. The `providers = ["python"]` line overrides this. Node 20 is installed alongside Python for the build phase only.
+
+### Environment variables
+
+Set in the Railway dashboard in production; read from `.env` locally (`scripts/serve.py` loads it on import).
+
+| Secret | Description |
+|---|---|
+| `OPENAI_API_KEY` | GPT-4o (translate + structure) + DALL-E |
+| `GEMINI_API_KEY` | Gemini 2.5 Flash — audio transcription (replaces gpt-4o-transcribe) |
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_SERVICE_KEY` | Supabase service role key (server-side only) |
+| `SUPABASE_ANON_KEY` | Supabase anon key (used in auth fallback header) |
+| `SUPABASE_JWT_SECRET` | JWT signing secret for local token verification (eliminates network round-trip) |
+| `ALLOWED_ORIGINS` | Comma-separated list of allowed CORS origins |
+| `ENV` | Set to `production` on Railway — controls fail-closed auth behaviour |
+| `MAX_CAPTURE_PER_DAY` | Daily capture limit per user (default: 9999, effectively unlimited) |
+| `MAX_TRANSLATE_PER_DAY` | Daily translate limit per user (default: 9999, effectively unlimited) |
+| `MAX_IMAGE_PER_DAY` | Daily image generation limit per user (default: 9999, effectively unlimited) |
+| `ADMIN_SECRET` | Bearer secret for `POST /admin/clear-translation-cache` — operator use only |
+| `RESEND_API_KEY` | Resend API key — lets the backend email the operator when something fails that the user cannot fix (e.g. an account deletion that did not finish). Optional: without it alerts are only written to the Railway log (`event=ALERT`) |
+| `ALERT_EMAIL_TO` | Operator address(es) for those alerts, comma-separated. Needed together with `RESEND_API_KEY` |
+| `ALERT_EMAIL_FROM` | Optional sender, e.g. `Echoes of Home <alerts@yourdomain.com>`. Defaults to Resend's `onboarding@resend.dev`, which can only email the Resend account owner until a domain is verified |
+| `CAPTURE_JOBS_ALLOWLIST` | Optional. Comma-separated emails or user ids who get background capture (upload once, review later). Unset = nobody |
+| `CAPTURE_JOBS_ENABLED` | Optional. `true` turns background capture on for everyone. Unset = off. See `docs/plans/2026-10-26-capture-jobs-design.md` |
+| `CAPTURE_JOBS_MAX_CONCURRENT` | Optional. How many captures the server processes at once (default 3) |
+| `VIDEO_MAX_MB` | Optional. Largest video accepted by `POST /capture/jobs/video`, in MB (default 200). Only the sound is kept |
+| `VIDEO_MAX_CONCURRENT` | Optional. How many videos are converted to audio at once (default 1) |
 
 ---
 
@@ -267,9 +312,9 @@ Two-layer strategy: local `PyJWT` verification on the fast path (no network), Su
 # scripts/serve.py
 
 _LIMITS = {
-    "capture":        10/day   # MAX_CAPTURE_PER_DAY env var
-    "translate":      50/day   # MAX_TRANSLATE_PER_DAY
-    "generate-image": 20/day   # MAX_IMAGE_PER_DAY
+    "capture":        9999/day   # MAX_CAPTURE_PER_DAY env var (default 9999, effectively unlimited)
+    "translate":      9999/day   # MAX_TRANSLATE_PER_DAY
+    "generate-image": 9999/day   # MAX_IMAGE_PER_DAY
 }
 ```
 
@@ -292,6 +337,45 @@ Limits are enforced via atomic Postgres upsert — correct across multiple Railw
 
 The pipeline is a **strict linear sequence of pure functions**. Each stage has one input type and one output type. HTTP concerns live in `serve.py`; pipeline stages are stateless and fully testable without a server.
 
+### End-to-end capture flow
+
+```
+[Audio / video upload]           frontend/app/(app)/… → POST /capture, /capture/jobs, /capture/jobs/video
+       |                         (video: tools/video.py keeps only the sound)
+       v
+[Transcription]                  tools/transcribe.py — Gemini 2.5 Flash, falls back to whisper-1
+       |
+       v
+[Call A: translate]              prompts/translate_audio.py → translate_to_english()
+       |                         (pipeline/transcribe.py runs both, returns TranscriptResult)
+       v
+[Moderation]                     serve.py _moderate_transcript() — OpenAI Moderation API
+       |
+       v
+[Call B: structure]              prompts/structure.py via pipeline/transform.py → RecipeData
+       |
+       v
+[Image]                          prompts/image.py (DALL-E 3), stored by tools/storage.py
+       |
+       v
+[Review + save]                  frontend review wizard → pipeline/persist.py → memories row
+```
+
+### Two-step LLM pipeline (data flow)
+
+```
+Audio recording (Telugu)
+  → Transcription (Gemini 2.5 Flash, whisper-1 fallback) → raw transcript (Telugu + English code-switching)
+  → Call A (Translation): faithful translation to English, preserve vague terms
+  → Call B (Structuring): extract title, ingredients, steps, cook_notes, review_flags, category
+  → Supabase insert into memories: { audio_url, transcript_raw, transcript_english, ingredients, steps, cook_notes, … }
+```
+
+**Note:** `prompts/llm.py` defines `LLMProvider(ABC)`.
+`ABC` is Python's Abstract Base Class mechanism: it makes `LLMProvider`
+an interface-like class so subclasses like `OpenAIProvider` must implement
+`generate()` before they can be instantiated.
+
 ### Stage model
 
 ```
@@ -311,7 +395,7 @@ class TranscriptResult:
 
 @dataclass
 class RecipeData:
-    dish_name: str
+    title: str
     ingredients: list   # [{"item": str, "quantity": str}]
     steps: list         # ["step text", ...]
     cook_notes: str     # vague instructions verbatim
@@ -319,6 +403,7 @@ class RecipeData:
     transcript_raw: str
     transcript_english: str
     image_url: str = "" # populated by serve.py after Stage 2
+    category: str = "Other"  # meal category assigned by Call B
 
 @dataclass
 class SavedRecipe:
@@ -363,7 +448,7 @@ Combined translate+structure causes the model to normalise vague measurements ("
 ```
 prompts/structure.py → GPT-4o (Call B, json_mode=True)
   system: STRUCTURE_SYSTEM
-    - extract dish_name, ingredients, steps, cook_notes, review_flags
+    - extract title, ingredients, steps, cook_notes, review_flags, category
     - vague quantities → cook_notes (NOT ingredients.quantity)
     - steps → cooking order even if narrated non-linearly
     - review_flags → implied steps, ambiguous instructions
@@ -375,7 +460,7 @@ prompts/structure.py → GPT-4o (Call B, json_mode=True)
 ### Image generation (parallel to Stage 2, in `serve.py`)
 
 ```
-prompts/image.py → _build_prompt(dish_name, ingredients, steps, cook_notes)
+prompts/image.py → _build_prompt(title, ingredients, steps, cook_notes)
   - extracts colour-bearing ingredients (_COLOUR_BEARERS set)
   - selects serving vessel cue (_VESSEL_CUES dict)
   - identifies regional style (_REGIONAL_CUES dict)
@@ -402,7 +487,7 @@ tools/storage.upload_audio()
   → stores filename only (NOT a public URL — signed URLs generated at serve time)
 
 tools/storage.insert_recipe()
-  → Supabase 'recipes' table
+  → Supabase 'memories' table
   → returns { id, token } where token = UUID string used in share URLs
 ```
 
@@ -420,11 +505,11 @@ prompts/translate_fields.py → GPT-4o (json_mode=True)
     - Telugu/Hindi/Kannada: Unicode script enforced (NOT Roman transliteration)
     - Glossary injected for Telugu target
     - Vague quantities preserved as natural equivalents (not converted to numbers)
-  input: JSON { dish_name, ingredients, steps, cook_notes }
+  input: JSON { title, ingredients, steps, cook_notes }
   output: same JSON structure, content in target language
 
 tools/storage.cache_translation()
-  → stored in recipes.translations JSONB column
+  → stored in memories.translations JSONB column (via the set_recipe_translation RPC)
   → subsequent requests for same token+lang skip the LLM call
 ```
 
@@ -436,37 +521,40 @@ tools/storage.cache_translation()
 
 | Service | Purpose |
 |---|---|
-| **PostgreSQL** | Application data (recipes, people, rate_limits) |
+| **PostgreSQL** | Application data (memories, people, profiles, family groups, viewers, reactions, rate_limits, capture_jobs) |
 | **Supabase Auth** | Google OAuth, JWT issuance, user management |
 | **Storage — `audio` bucket** | Private audio recordings (signed URLs, 1hr expiry) |
 | **Storage — `images` bucket** | Public DALL-E images (permanent URLs) |
 
 ### Schema
 
-```sql
--- recipes table (core entity)
-CREATE TABLE recipes (
-  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  token               text UNIQUE DEFAULT gen_random_uuid()::text,
-  user_id             text,           -- Supabase auth.uid()
-  recorded_by_email   text,
-  recorded_by_name    text,
-  narrator            text,           -- "Grandma", "Thatha", etc.
-  language            text DEFAULT 'te',
-  recorded_at         timestamptz DEFAULT now(),
-  audio_url           text,           -- filename in 'audio' bucket
-  transcript_raw      text,           -- Whisper verbatim output
-  transcript_english  text,           -- Call A output
-  dish_name           text,
-  ingredients         jsonb,          -- [{"item": str, "quantity": str}]
-  steps               jsonb,          -- ["step 1", "step 2", ...]
-  cook_notes          text,           -- vague instructions verbatim
-  review_flags        jsonb,          -- ["implied step: drain water"]
-  image_url           text,           -- permanent Supabase Storage URL
-  translations        jsonb,          -- {"te": {...}, "hi": {...}} cache
-  user_notes          text            -- Keeper's personal annotation
-);
+#### `memories` (core entity)
 
+The `CREATE TABLE` for `memories` is **not in the repo** (EOH-11). These are the columns the
+code writes (`pipeline/persist.py`, `scripts/serve.py` save endpoints) — check the live schema before
+relying on anything not listed here:
+
+```
+memories
+  token, slug                 -- public identifiers (token = owner links, slug = pretty URL)
+  type                        -- recipe | song | story | fable | wisdom | poem
+  title, narrator, user_id, recorded_by_email, recorded_by_name, recorded_at, language
+  audio_url                   -- path in the private audio bucket; the source of truth
+  transcript_raw              -- transcription output verbatim
+  transcript_english          -- Call A output
+  ingredients   jsonb         -- [{ item, quantity }]  (empty for non-recipe types)
+  steps         jsonb         -- ["step 1", ...]
+  cook_notes    text          -- vague quantities preserved verbatim
+  review_flags  jsonb
+  image_url, tags, portal_visible, translations cache, content (read for card titles)
+```
+
+Other tables in use: `people`, `profiles`, `family_groups`, `family_group_members`, `viewers`,
+`reactions`, `rate_limits`, `capture_jobs`.
+
+#### Other tables (as documented 2026-07-07; not re-checked against the live schema)
+
+```sql
 -- people table (narrator profiles)
 CREATE TABLE people (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -525,9 +613,9 @@ Audio uses signed URLs because voice recordings are personal family data. Images
 # tools/storage.py
 
 def cache_translation(token: str, lang: str, data: dict) -> None:
-    # JSONB patch on recipes.translations column
+    # JSONB merge on memories.translations via the set_recipe_translation RPC
     # Key: lang code ("te", "hi", etc.)
-    # Value: {"dish_name": ..., "ingredients": ..., "steps": ..., "cook_notes": ...}
+    # Value: {"title": ..., "ingredients": ..., "steps": ..., "cook_notes": ...}
 
 def get_cached_translation(token: str, lang: str) -> dict | None:
     # Returns cached dict if present, None if not yet translated
@@ -729,8 +817,8 @@ Capacitor (mobile) uses the system browser for OAuth (`Capacitor.Plugins.Browser
 │  11. pipeline.transform.run_transform(transcript)                 │
 │     → prompts/structure.structure_recipe(english, provider)      │
 │     → GPT-4o Call B (json_mode=True)                             │
-│     → RecipeData { dish_name, ingredients, steps, cook_notes ... }│
-│  12. _generate_image(dish_name, ingredients, steps, cook_notes)  │
+│     → RecipeData { title, ingredients, steps, cook_notes ... }    │
+│  12. _generate_image(title, ingredients, steps, cook_notes)      │
 │      → prompts/image._build_prompt() → enriched DALL-E prompt   │
 │      → DALL-E 3 → ephemeral URL                                  │
 │      → tools/storage.store_image() → Supabase 'images' bucket   │
@@ -841,7 +929,7 @@ Wraps all authenticated pages. On mount: calls `supabase.auth.getSession()`. If 
 ### `ReviewWizard.tsx`
 
 Three-step modal after capture or upload:
-1. **Title step**: editable `dish_name`, generated dish image, narrator confirmation.
+1. **Title step**: editable `title`, generated dish image, narrator confirmation.
 2. **Edit step**: inline-editable `ingredients` array (add/remove rows), inline-editable `steps` array, `cook_notes` display, `review_flags` highlighted for Keeper attention.
 3. **Save step**: summary card + "Preserve forever" CTA → `api.capture.save(reviewed)`.
 
@@ -919,6 +1007,14 @@ A developer reading the filenames cannot distinguish these roles.
 
 ## 14. User Journey — Screen by Screen
 
+End-to-end user flow, in short:
+
+1. **Add People** — Manage family narrators (name, relationship, photo, bio)
+2. **Add Profile** — Set up user profile (name, preferences, settings)
+3. **Record Voice** — Capture audio narration from selected narrator
+4. **Convert to Recipe** — Process audio through transcription, translation, and structuring pipeline
+5. **Save Recipe** — Review and save structured recipe with audio, transcripts, and metadata
+
 This section walks through every screen a user encounters, in the order they experience them. For each screen it describes what triggers the render, which data is fetched and how, what the key components do, and what user actions are available.
 
 ---
@@ -988,7 +1084,7 @@ The All Memories page presents the full recipe archive with filtering, sorting, 
 **Layout:** Hero banner full-width at top; two-column grid at ≥860px (recipe cards | right panel with CTA and why-it-matters); single column on mobile.
 
 **Key interactions:**
-- **Search:** Typing in `AppTopBar` and submitting navigates to `/memories?q=searchterm`; the page reads `q` from `useSearchParams()` and filters `dish_name` and `narrator` fields
+- **Search:** Typing in `AppTopBar` and submitting navigates to `/search?q=searchterm`; the page reads `q` from `useSearchParams()` and filters the `title` and `narrator` fields
 - **Narrator filter:** Clicking a narrator's recipe count on Our People navigates to `/memories?narrator=Name`; pre-filters the grid to that narrator's memories
 - **Tag filter:** "All", "Favorites", "Recently added" pill tabs filter the `displayed` list client-side
 - **Favorite toggle:** Calls `toggleFavorite(token)` from `lib/favorites.ts`, increments `favTick`, re-derives `favTokens` via `useMemo`
