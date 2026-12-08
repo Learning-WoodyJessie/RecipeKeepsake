@@ -1,4 +1,5 @@
 from unittest.mock import patch, MagicMock
+import pytest
 import tools.storage as _storage_mod
 from tools.storage import insert_recipe, get_recipe_by_token, list_recipes, store_image
 from tools.storage import list_people, create_person, update_person, delete_person, delete_account
@@ -260,6 +261,48 @@ class TestIsProUser:
 
 
 class TestFreeMemoryLimit:
-    def test_limit_is_ten(self):
-        """FREE_MEMORY_LIMIT is 10."""
-        assert FREE_MEMORY_LIMIT == 10
+    """The save-time memory cap rule, scripts.serve._check_memory_cap_or_raise (EOH-8).
+
+    Memories stay effectively unlimited (product decision 2026-12-08; limit raised from 10 in
+    commit 6c8974f). count_memories and is_pro_user are faked, so no database is used. The rule
+    is tested, not each save route that calls it.
+    """
+
+    @staticmethod
+    def _save_attempt(saved: int, pro: bool = False) -> None:
+        """Run the cap check for a user with `saved` memories. Raises HTTPException if blocked."""
+        from scripts.serve import _check_memory_cap_or_raise
+        with patch("tools.storage.count_memories", return_value=saved), \
+             patch("tools.storage.is_pro_user", return_value=pro):
+            _check_memory_cap_or_raise("u1")
+
+    def _assert_blocked(self, saved: int) -> None:
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException) as exc:
+            self._save_attempt(saved)
+        assert exc.value.status_code == 403
+        assert exc.value.detail == "memory_cap_reached"
+
+    # AC1: the old free tier of 10 no longer applies. TC3 and TC4 fail if the limit goes back to 10.
+    @pytest.mark.parametrize("saved", [
+        pytest.param(0, id="TC1-first-memory"),
+        pytest.param(9, id="TC2-nine"),
+        pytest.param(10, id="TC3-old-boundary"),
+        pytest.param(11, id="TC4-eleven"),
+    ])
+    def test_free_user_is_not_held_to_the_old_limit_of_ten(self, saved):
+        self._save_attempt(saved)   # allowed: no exception
+
+    # AC2: the boundary, referring to the limit by name.
+    def test_tc5_free_user_one_below_the_limit_can_save(self):
+        self._save_attempt(FREE_MEMORY_LIMIT - 1)
+
+    def test_tc6_free_user_at_the_limit_is_blocked(self):
+        self._assert_blocked(FREE_MEMORY_LIMIT)
+
+    def test_tc7_free_user_over_the_limit_is_blocked(self):
+        self._assert_blocked(FREE_MEMORY_LIMIT + 1)
+
+    # AC3
+    def test_tc8_pro_user_at_the_limit_can_save(self):
+        self._save_attempt(FREE_MEMORY_LIMIT, pro=True)

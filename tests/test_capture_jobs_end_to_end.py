@@ -8,6 +8,7 @@ Why: the unit tests prove each piece. This proves the pieces fit: upload -> back
 review -> save, and the failure path that must leave the recording safe and the quota refunded.
 """
 import asyncio
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -39,13 +40,18 @@ def system(monkeypatch):
     storage._supabase = db
     app.dependency_overrides[require_auth] = lambda: ME
     monkeypatch.setattr(_job_runner, "autostart", False)       # the test runs the job itself, deterministically
+    # The runner keeps its own copies of moderate/generate_image (JobDeps is built once at import),
+    # so patching scripts.serve._moderate_transcript does not reach it. Swap them on the runner itself,
+    # or these tests call the real OpenAI moderation and DALL-E APIs.
+    monkeypatch.setattr(_job_runner, "deps", replace(
+        _job_runner.deps, moderate=lambda text: None, generate_image=lambda *a, **k: "",
+    ))
     _job_runner.scheduled.clear()
     charged, refunded = [], []
     with patch("scripts.serve.check_rate_limit_db", side_effect=lambda uid, ep: charged.append((uid, ep)) or 1), \
          patch("scripts.serve.refund_rate_limit_db", side_effect=lambda uid, ep: refunded.append((uid, ep))), \
          patch.object(api, "run_transcribe", return_value=TranscriptResult(raw="raw", english="english")), \
-         patch.object(api, "run_transform", return_value=RECIPE), \
-         patch("scripts.serve._moderate_transcript"):
+         patch.object(api, "run_transform", return_value=RECIPE):
         yield db, charged, refunded
     app.dependency_overrides.pop(require_auth, None)
     storage._supabase = None

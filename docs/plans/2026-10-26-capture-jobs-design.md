@@ -177,6 +177,9 @@ Added after the audio flow shipped, as a separate path so audio cannot be affect
 - Website: the picker offers video only on the recipe tab for people with background capture. `.mov`, `.m4v` and
   `.mp4` go this way (voice recordings are `.m4a`, so an `.mp4` picked here is a video, e.g. from WhatsApp); every audio
   format goes the audio way, unchanged. People are told that only the sound is kept, before and during the upload.
+- "Their voice" (songs, stories, poems) has the same thing: `POST /save-video` (`scripts/save_video_api.py`) extracts the
+  sound and hands the MP3 to the existing `/save-audio` handler, which is called unchanged. Before this, a video picked on
+  that tab was stored whole as if it were audio. Same switch, size limit and conversion limits.
 - Checked with real ffmpeg and a real server process: a 91 MB upload was accepted in about 1.5 s with no growth in
   server memory; a 217 MB one was refused in 3 ms without being read; no temporary files were left behind.
 

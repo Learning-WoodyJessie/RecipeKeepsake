@@ -55,6 +55,7 @@ from tools.features import capture_jobs_configured, capture_jobs_enabled_for
 from tools.jobs import CaptureJobStore
 from scripts.capture_jobs_api import Availability, JobDeps, JobRunner, build_router
 from scripts.capture_video_api import build_video_router
+from scripts.save_video_api import build_save_video_router
 from prompts.translate_audio import translate_to_english
 from prompts.llm import OpenAIProvider
 from tools.config import load_config
@@ -1357,6 +1358,13 @@ async def save_audio_endpoint(
                 os.unlink(tmp_path)
             except Exception:
                 pass
+
+
+# Video for "Their voice": keeps only the sound and hands it to save_audio_endpoint above, unchanged.
+app.include_router(build_save_video_router(
+    require_auth=require_auth, enabled_for=_job_deps.enabled_for,
+    save_audio=save_audio_endpoint, describe_failure=_job_deps.describe_failure,
+))
 
 
 # ── Text-only memory endpoint ─────────────────────────────────────────────────
