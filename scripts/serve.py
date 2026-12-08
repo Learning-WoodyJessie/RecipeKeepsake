@@ -734,14 +734,17 @@ _NO_CACHE_HEADERS = {
 
 @app.get("/health")
 async def health():
+    """Public, no sign-in. On a database failure the caller sees only "unavailable"; the
+    exception (which can name hosts, tables and columns) goes to the server log (EOH-9)."""
     from tools.storage import _client
     try:
         _client().table("memories").select("id").limit(1).execute()
         return {"status": "ok", "db": "ok", "version": "1"}
     except Exception as e:
+        _logger.error(f"event=health_db_failed error={type(e).__name__} msg={e}")
         return JSONResponse(
             status_code=503,
-            content={"status": "degraded", "db": str(e)},
+            content={"status": "degraded", "db": "unavailable"},
         )
 
 
