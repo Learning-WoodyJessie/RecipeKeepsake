@@ -32,6 +32,12 @@ These are the owner's standing instructions. They override any workflow file, ti
    first, then wait. Approval for one commit doesn't carry over to the next. This applies even where
    a workflow file says to commit.
 4. **Never push without the owner's review.** Approval for one push doesn't carry over to the next.
+
+   **Exception to rules 3 and 4, for Warp Factory runs only.** The factory may commit and push to a new
+   branch it created, and open a draft pull request, without asking. The owner reviews that pull
+   request. It never pushes to `main` or to a branch it did not create, and never merges. Everything
+   else, including Claude Code on the owner's computer, follows rules 3 and 4.
+
 5. **Never merge without the owner's review.**
 6. **Only the owner moves a ticket to Done.**
 7. **No personal data** in code, docs, commits, tickets or requests to outside services: no names,
