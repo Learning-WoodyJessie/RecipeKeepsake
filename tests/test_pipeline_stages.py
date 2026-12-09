@@ -71,6 +71,16 @@ class TestRunTranscribe:
             call_kwargs = mock_prov_cls.call_args[1]
         assert call_kwargs["model"] == "gpt-4o-mini"
 
+    def test_no_speech_marker_yields_empty_transcript_result(self):
+        """run_transcribe() maps the NO_SPEECH marker to empty raw + english with no translation call."""
+        with patch("tools.transcribe.genai.Client", return_value=_gemini_mock("NO_SPEECH")), \
+             patch("pipeline.transcribe.translate_to_english") as mock_translate:
+            result = run_transcribe("test.m4a", provider=_provider("unused"))
+
+        assert result.raw == ""
+        assert result.english == ""
+        mock_translate.assert_not_called()
+
 
 class TestRunTransform:
     def test_returns_recipe_data(self):
@@ -135,3 +145,18 @@ class TestRunTransform:
             run_transform(transcript)
             call_kwargs = mock_prov_cls.call_args[1]
         assert call_kwargs["model"] == "gpt-4o-mini"
+
+    def test_empty_transcript_skips_structuring(self):
+        """No speech: Call B is skipped, so no ingredients or steps can be invented."""
+        transcript = TranscriptResult(raw="", english="")
+
+        with patch("pipeline.transform.structure_recipe") as mock_structure:
+            result = run_transform(transcript, provider=_provider(""))
+
+        mock_structure.assert_not_called()
+        assert result.title == ""
+        assert result.ingredients == []
+        assert result.steps == []
+        assert result.cook_notes == ""
+        assert result.transcript_raw == ""
+        assert result.transcript_english == ""

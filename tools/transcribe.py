@@ -12,6 +12,11 @@ Fallback chain on 503/capacity errors:
 
 D-002: _strip_hallucination_loops() is kept as a post-processing safety net —
 Gemini can still occasionally loop on silence, though far less than Whisper.
+
+No-speech guard: the prompts ask Gemini to answer with a bare NO_SPEECH marker
+when the recording carries no intelligible speech, and Whisper's per-segment
+no_speech_prob is read via verbose_json. Either signal yields an empty
+transcript instead of invented words.
 """
 import json
 import logging
@@ -43,6 +48,9 @@ not a phonetic guess. If you hear "poshi pettali" write పోషి పెట�
 translation, no commentary.
 - If the speaker code-switches into English mid-sentence, transcribe those words \
 in English as spoken.
+- If the recording contains no intelligible speech — silence, beeps, tones, or \
+background noise only — return exactly NO_SPEECH and nothing else.
+- Singing and quiet or mumbled speech are still speech: transcribe them.
 - Telugu cooking vocabulary that may appear: {glossary}
 """
 
@@ -53,6 +61,9 @@ Rules:
 - Return only the transcription. No explanations, no commentary.
 - Preserve the speaker's exact words including hesitations and pauses if meaningful.
 - If the speaker uses any Telugu or Indian language words, transcribe them phonetically.
+- If the recording contains no intelligible speech — silence, beeps, tones, or \
+background noise only — return exactly NO_SPEECH and nothing else.
+- Singing and quiet or mumbled speech are still speech: transcribe them.
 """
 
 _PROMPT_AUTO = """\
@@ -66,12 +77,25 @@ Telugu cooking vocabulary that may appear: {glossary}
 - If the speaker is speaking English, transcribe in English.
 - If the speaker code-switches between languages mid-sentence, reflect that in the \
 transcription (Telugu words in Telugu script, English words in English).
+- If the recording contains no intelligible speech — silence, beeps, tones, or \
+background noise only — return exactly NO_SPEECH and nothing else.
+- Singing and quiet or mumbled speech are still speech: transcribe them.
 - Return only the transcription. No explanations, no translation, no commentary.
 """
 
 # If any word/phrase appears more than this many times consecutively it's a
 # hallucination loop (model fabricating into silence). Collapse the run.
 _MAX_CONSECUTIVE_REPEATS = 1
+
+# Gemini answers with exactly this token when the recording has no intelligible
+# speech. The match is exact and case-sensitive: spoken words like "no speech"
+# are a real transcript, not the marker.
+_NO_SPEECH_MARKER = "NO_SPEECH"
+
+# A Whisper segment with no_speech_prob at or above this value carries no
+# intelligible speech. Set high so singing and very quiet speech keep their
+# transcript; every segment must agree before the transcript is dropped.
+_WHISPER_NO_SPEECH_THRESHOLD = 0.9
 
 
 def _collapse_ngram_runs(words: list[str], n: int) -> list[str]:
@@ -168,6 +192,11 @@ def _is_refusal(text: str) -> bool:
     return len(text.strip()) < 300 and any(frag in lower for frag in _REFUSAL_FRAGMENTS)
 
 
+def _is_no_speech_marker(text: str) -> bool:
+    """Return True when Gemini answered the no-speech instruction with the bare marker."""
+    return text.strip() == _NO_SPEECH_MARKER
+
+
 def _flatten_gemini_response(text: str) -> str:
     """Gemini sometimes returns a JSON object with a 'segments' array instead of plain text.
 
@@ -208,6 +237,11 @@ def _gemini_transcribe(audio_path: str, model: str, prompt: str) -> str:
         raise RuntimeError(f"Gemini ({model}) returned empty transcription — possible content filter or unsupported audio")
     if _is_refusal(response.text):
         raise RuntimeError(f"Gemini ({model}) refused transcription (likely copyright/safety filter) — falling back")
+    if _is_no_speech_marker(response.text):
+        # A deliberate verdict, not a failure: the empty transcript IS the
+        # result, so the caller must not fall back to the next model.
+        _logger.info(f"event=transcribe_no_speech model={model}")
+        return ""
     return _strip_hallucination_loops(_flatten_gemini_response(response.text))
 
 
@@ -224,7 +258,15 @@ def _whisper_transcribe(audio_path: str, language: str) -> str:
             model="whisper-1",
             file=f,
             prompt=f"Telugu cooking vocabulary: {glossary[:300]}" if is_telugu else None,
+            response_format="verbose_json",
         )
+    # verbose_json exposes a per-segment no_speech_prob. Drop the transcript as
+    # no speech only when every segment agrees; one speaking segment keeps it.
+    segments = resp.segments or []
+    probs = [seg.no_speech_prob for seg in segments if seg.no_speech_prob is not None]
+    if probs and min(probs) >= _WHISPER_NO_SPEECH_THRESHOLD:
+        _logger.info("event=transcribe_no_speech model=whisper-1")
+        return ""
     return resp.text
 
 
@@ -233,6 +275,8 @@ def transcribe_audio(audio_path: str, language: str = "auto") -> str:
 
     Tries gemini-2.5-flash first (best Telugu dialect quality), falls back to
     gemini-2.0-flash, then OpenAI whisper-1 as a last resort.
+    Audio with no intelligible speech returns an empty string instead of
+    invented text.
     """
     glossary = build_glossary_terms_list()
     if language == "en":
