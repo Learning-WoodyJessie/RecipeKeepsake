@@ -170,8 +170,9 @@ function CapturePageInner() {
   // (kept across retries so a lost response can never create, or charge for, a second job).
   const [bgJobId, setBgJobId] = useState<string | null>(null)
   const uploadIdRef = useRef<string | null>(null)
-  // Whether the server already has this recording (a saved memory, an uploaded job, or a
-  // draft in review). A saved recording is never sent again: that would duplicate it.
+  // Whether the server already has the recording in blobRef (a saved memory, an uploaded
+  // job, or a draft in review). A saved recording is never sent again: that would
+  // duplicate it. The flag is only ever reset together with the blob it describes.
   const savedRef = useRef(false)
   const previewUrlRef = useRef<string | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -243,6 +244,9 @@ function CapturePageInner() {
     try {
       setError('')
       uploadIdRef.current = null
+      // A new take replaces the old one wholesale, saved or not, so Try again can never
+      // send the previous recording a second time.
+      blobRef.current = null
       savedRef.current = false
       const ua = navigator.userAgent
       const isAndroid = /android/i.test(ua)
