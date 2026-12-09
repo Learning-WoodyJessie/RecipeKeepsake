@@ -76,6 +76,17 @@ owner before changing any of them.
 
 ---
 
+## Code standards
+
+For code you write or change. Tools check style; these cover what they cannot.
+
+- **Never hide an error silently.** Handle it, or log it with enough context to find the cause.
+- **Error messages to users show no internal detail:** no exception text, table names or setting names.
+- **A new area of the API gets its own file** (like `scripts/capture_jobs_api.py`), not more code in `scripts/serve.py`.
+- **Reuse an existing helper** before writing a new one.
+
+---
+
 ## How to run and test
 
 ```bash
