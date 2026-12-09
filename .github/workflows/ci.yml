@@ -24,6 +24,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Ruff lint (blocking; rule set in pyproject.toml)
         run: ruff check .
+      - name: Dead code (blocking; settings in pyproject.toml)
+        run: pip install vulture==2.16 && vulture
       - run: python -m pytest tests -q
 
   frontend:

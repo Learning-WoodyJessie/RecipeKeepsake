@@ -2,7 +2,7 @@
 #
 # The rule set is Ruff's classic default set made explicit (E4, E7, E9, F) plus
 # S110 (try-except-pass), so a silent error swallow must at least be marked as
-# deliberate. Formatting and style rules (E1, E2, W) are intentionally not
+# deliberate, and C901 (complexity, see below). Formatting and style rules (E1, E2, W) are intentionally not
 # selected and there is no `ruff format` step: this repo is not auto-formatted.
 [tool.ruff]
 # Exactly 0.17.6. Minor Ruff releases add rules and change behaviour, so CI and
@@ -12,7 +12,14 @@ required-version = "==0.17.6"
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
-extend-select = ["S110"]
+extend-select = ["S110", "C901"]
+
+[tool.ruff.lint.mccabe]
+# A ratchet, not a target. The most complex function today scores 27
+# (build_router in scripts/capture_jobs_api.py), so 30 blocks nothing that exists
+# and stops any new function from being more tangled than the worst one now.
+# Lower this as the big functions are split; never raise it to let a change through.
+max-complexity = 30
 
 [tool.ruff.lint.per-file-ignores]
 # scripts/serve.py loads the project's .env before importing the modules that
@@ -22,3 +29,11 @@ extend-select = ["S110"]
 # Standalone helper that receives the repo path as argv[1] and must put it on
 # sys.path (and chdir into it) before it can import scripts.serve.
 "tests/golden/dump_api_surface.py" = ["E402"]
+
+[tool.vulture]
+# Dead-code check on production code only. Tests are left out because pytest
+# fixtures are used by name, which vulture reads as unused. At 80% confidence
+# there are no findings today. Below that, the hits are mostly web route handlers
+# that FastAPI calls, so the threshold stays at 80.
+paths = ["scripts", "tools", "pipeline"]
+min_confidence = 80
