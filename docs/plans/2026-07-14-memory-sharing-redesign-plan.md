@@ -112,7 +112,7 @@ git commit -m "[Fix] [backend]: enforce ownership check on PATCH /recipe/{token}
 
 ## Block B — Frontend: non-owner viewer-mode branch
 
-All chunks in this block touch `frontend/app/(app)/memory/page.tsx`. No automated frontend tests exist in this repo — each chunk's verification is a manual repro against `npm run dev` in the Browser pane (per the project's `verify` skill), using the same already-authenticated token flow validated earlier this session (`/memory?token=42329f17-fcd6-453f-b34e-c901fb0dcf10`, a memory not owned by the signed-in test account).
+All chunks in this block touch `frontend/app/(app)/memory/page.tsx`. No automated frontend tests exist in this repo — each chunk's verification is a manual repro against `npm run dev` in the Browser pane (per the project's `verify` skill), using the same already-authenticated token flow validated earlier this session (`/memory?token=<memory-id>`, a memory not owned by the signed-in test account).
 
 ### Chunk B.1 — Ownership + same-group detection
 
