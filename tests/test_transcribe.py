@@ -286,6 +286,10 @@ class TestNoSpeechGuard:
         "`NO_SPEECH`",
         "**NO_SPEECH**",
         '"NO_SPEECH."',
+        "(NO_SPEECH)",
+        "[NO_SPEECH]",
+        "NO_SPEECH…",
+        "```\nNO_SPEECH\n```",
     ])
     def test_decorated_no_speech_marker_is_no_speech(self, decorated):
         """The marker wrapped in punctuation, quotes or backticks is still a no-speech verdict."""

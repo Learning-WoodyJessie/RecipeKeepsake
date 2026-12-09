@@ -22,6 +22,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import time
 
 from google import genai
@@ -88,14 +89,10 @@ background noise only — return exactly NO_SPEECH and nothing else.
 _MAX_CONSECUTIVE_REPEATS = 1
 
 # Gemini answers with exactly this token when the recording has no intelligible
-# speech. The match is case-sensitive and tolerates surrounding quotes,
-# backticks and punctuation around the marker; spoken words like "no speech"
-# are a real transcript, not the marker.
+# speech. Leading and trailing decoration — quotes, backticks, punctuation,
+# whitespace, fences — is stripped before the case-sensitive comparison;
+# spoken words like "no speech" are a real transcript, not the marker.
 _NO_SPEECH_MARKER = "NO_SPEECH"
-
-# Quotes (straight and curly), backticks and punctuation the marker may be
-# wrapped in; stripped from both ends before the marker comparison.
-_MARKER_WRAP_CHARS = "\"'`“”‘’.,!?;:*_—–- "
 
 # A Whisper segment with no_speech_prob at or above this value carries no
 # intelligible speech. Set high so singing and very quiet speech keep their
@@ -199,8 +196,8 @@ def _is_refusal(text: str) -> bool:
 
 def _is_no_speech_marker(text: str) -> bool:
     """Return True when Gemini's answer is the no-speech marker, optionally wrapped
-    in quotes, backticks or punctuation."""
-    return text.strip().strip(_MARKER_WRAP_CHARS) == _NO_SPEECH_MARKER
+    in decoration — quotes, backticks, punctuation, whitespace, fences."""
+    return re.sub(r"^[\W*]+|[\W_]+$", "", text) == _NO_SPEECH_MARKER
 
 
 def _flatten_gemini_response(text: str) -> str:
