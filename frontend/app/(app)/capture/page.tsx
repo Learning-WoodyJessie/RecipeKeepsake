@@ -14,6 +14,7 @@ import { api } from '@/lib/api'
 import { looksSilent, averageKbps } from '@/lib/recordingHealth'
 import BackgroundCaptureStatus from '@/components/BackgroundCaptureStatus'
 import { newClientRequestId } from '@/lib/captureJobs'
+import { retryAction } from '@/lib/retryRecording'
 import { captureJobsEnabled } from '@/lib/useCaptureJobs'
 import { exampleFor } from '@/lib/memoryExamples'
 
@@ -169,6 +170,9 @@ function CapturePageInner() {
   // (kept across retries so a lost response can never create, or charge for, a second job).
   const [bgJobId, setBgJobId] = useState<string | null>(null)
   const uploadIdRef = useRef<string | null>(null)
+  // Whether the server already has this recording (a saved memory, an uploaded job, or a
+  // draft in review). A saved recording is never sent again: that would duplicate it.
+  const savedRef = useRef(false)
   const previewUrlRef = useRef<string | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null)
@@ -239,6 +243,7 @@ function CapturePageInner() {
     try {
       setError('')
       uploadIdRef.current = null
+      savedRef.current = false
       const ua = navigator.userAgent
       const isAndroid = /android/i.test(ua)
       const isIOS = /iphone|ipad|ipod/i.test(ua)
@@ -315,14 +320,20 @@ function CapturePageInner() {
     // stage transitions to 'preview' inside mr.onstop once the blob is ready
   }
 
+  // The save a recording is waiting for: "Their voice" saves a memory directly,
+  // "Their recipe" runs the AI pipeline (background capture when it is switched on).
+  function sendForSave(blob: Blob) {
+    if (mode === 'direct') saveAudioDirect(blob)
+    else processAudio(blob)
+  }
+
   function confirmRecording() {
     const blob = blobRef.current
     if (!blob) return
     if (previewUrlRef.current) { URL.revokeObjectURL(previewUrlRef.current); previewUrlRef.current = null }
     setPreviewUrl(null)
     setStage('processing')
-    if (mode === 'direct') saveAudioDirect(blob)
-    else processAudio(blob)
+    sendForSave(blob)
   }
 
   function discardRecording() {
@@ -332,6 +343,7 @@ function CapturePageInner() {
     setPreviewUrl(null)
     blobRef.current = null
     uploadIdRef.current = null
+    savedRef.current = false
     setDuration(0)
     setStage('idle')
   }
@@ -350,6 +362,7 @@ function CapturePageInner() {
     try {
       const job = await api.captureJobs.create(form)
       uploadIdRef.current = null
+      savedRef.current = true
       setBgJobId(job.id)
       setStage('background')
     } catch (e: unknown) {
@@ -369,6 +382,7 @@ function CapturePageInner() {
     if (narrator) form.append('narrator', narrator)
     try {
       const result = await api.capture.process(form)
+      savedRef.current = true
       setAudioFile(new File([blob], filename, { type: blob.type }))
       setDraft(result)
       setStage('review')
@@ -385,6 +399,7 @@ function CapturePageInner() {
     if (description.trim()) form.append('description', description.trim())
     try {
       const result = await api.audio.save(form) as { token: string; transcript_raw?: string; transcript_english?: string }
+      savedRef.current = true
       setDirectReview({
         token: result.token,
         transcriptRaw: result.transcript_raw ?? '',
@@ -741,9 +756,17 @@ function CapturePageInner() {
               <div style={{ padding: '1rem 0' }}>
                 <p style={{ color: 'var(--accent)', marginBottom: '1rem', fontSize: '0.9rem' }}>{error}</p>
                 <button onClick={() => {
-                  // A background upload that failed keeps its recording: resend it rather than start over.
-                  if (uploadIdRef.current && blobRef.current) { setError(''); setStage('processing'); void processAudio(blobRef.current) }
-                  else { setStage('idle'); setError('') }
+                  // Try again resends the recording while the server does not have it yet, and
+                  // starts over once it is saved — a saved recording must never be sent twice.
+                  const blob = blobRef.current
+                  const action = retryAction({ hasRecording: blob !== null, saved: savedRef.current })
+                  setError('')
+                  if (action === 'resend' && blob) {
+                    setStage('processing')
+                    sendForSave(blob)
+                  } else {
+                    setStage('idle')
+                  }
                 }} style={{ background: 'var(--accent)', color: 'white', border: 'none', borderRadius: 10, padding: '0.6rem 1.5rem', cursor: 'pointer', fontWeight: 600 }}>Try again</button>
               </div>
             )}
