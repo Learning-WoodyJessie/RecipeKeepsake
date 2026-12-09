@@ -12,7 +12,6 @@ import asyncio
 import json
 import subprocess
 import sys
-import warnings
 from pathlib import Path
 
 from unittest.mock import AsyncMock, patch
@@ -134,7 +133,8 @@ class TestAvailabilityIsRememberedBriefly:
         now["t"] += 61
         cache.get()
         assert len(calls) == 2
-        cache.expire(); cache.get()
+        cache.expire()
+        cache.get()
         assert len(calls) == 3
 
 
@@ -168,12 +168,12 @@ class TestDependenciesArePinned:
     """A fresh build must install exactly what the tests ran against, never 'whatever is newest'."""
 
     def test_every_runtime_library_has_an_exact_version(self):
-        lines = [l.strip() for l in (ROOT / "requirements.txt").read_text().splitlines()
-                 if l.strip() and not l.lstrip().startswith("#")]
-        loose = [l for l in lines if "==" not in l and not l.startswith("pytest")]
+        lines = [line.strip() for line in (ROOT / "requirements.txt").read_text().splitlines()
+                 if line.strip() and not line.lstrip().startswith("#")]
+        loose = [line for line in lines if "==" not in line and not line.startswith("pytest")]
         assert loose == [], f"unpinned libraries: {loose}"
 
     def test_the_libraries_the_server_actually_imports_are_all_pinned(self):
-        pinned = {l.split("==")[0].lower().replace("_", "-") for l in (ROOT / "requirements.txt").read_text().splitlines() if "==" in l}
+        pinned = {line.split("==")[0].lower().replace("_", "-") for line in (ROOT / "requirements.txt").read_text().splitlines() if "==" in line}
         for needed in ("fastapi", "starlette", "uvicorn", "pydantic", "openai", "google-genai", "supabase", "httpx", "pyjwt"):
             assert needed in pinned, f"{needed} is not pinned"

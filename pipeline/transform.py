@@ -10,12 +10,12 @@ from __future__ import annotations
 import logging
 import time
 
-_logger = logging.getLogger(__name__)
-
 from tools.config import load_config
 from prompts.structure import structure_recipe
 from prompts.llm import LLMProvider, OpenAIProvider
 from pipeline.models import TranscriptResult, RecipeData
+
+_logger = logging.getLogger(__name__)
 
 VALID_CATEGORIES = {"Breakfast", "Lunch", "Sweets", "Pickles", "Snacks", "Drinks", "Other"}
 

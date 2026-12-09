@@ -37,32 +37,67 @@ class FakeQuery:
         self._single = False
 
     # -- builders
-    def select(self, *_a, **_k): self.op = "select"; return self
-    def insert(self, payload): self.op, self.payload = "insert", payload; return self
-    def update(self, payload): self.op, self.payload = "update", payload; return self
-    def delete(self): self.op = "delete"; return self
-    def eq(self, col, val): self.filters.append(("eq", col, val)); return self
-    def neq(self, col, val): self.filters.append(("neq", col, val)); return self
-    def in_(self, col, vals): self.filters.append(("in", col, list(vals))); return self
-    def lt(self, col, val): self.filters.append(("lt", col, val)); return self
-    def lte(self, col, val): self.filters.append(("lte", col, val)); return self
-    def is_(self, col, val): self.filters.append(("is", col, val)); return self
-    def ilike(self, col, pattern): self.filters.append(("ilike", col, pattern)); return self
-    def order(self, col, desc=False): self._order = (col, bool(desc)); return self
-    def limit(self, n): self._limit = n; return self
-    def single(self): self._single = True; return self
+    def select(self, *_a, **_k):
+        self.op = "select"
+        return self
+    def insert(self, payload):
+        self.op, self.payload = "insert", payload
+        return self
+    def update(self, payload):
+        self.op, self.payload = "update", payload
+        return self
+    def delete(self):
+        self.op = "delete"
+        return self
+    def eq(self, col, val):
+        self.filters.append(("eq", col, val))
+        return self
+    def neq(self, col, val):
+        self.filters.append(("neq", col, val))
+        return self
+    def in_(self, col, vals):
+        self.filters.append(("in", col, list(vals)))
+        return self
+    def lt(self, col, val):
+        self.filters.append(("lt", col, val))
+        return self
+    def lte(self, col, val):
+        self.filters.append(("lte", col, val))
+        return self
+    def is_(self, col, val):
+        self.filters.append(("is", col, val))
+        return self
+    def ilike(self, col, pattern):
+        self.filters.append(("ilike", col, pattern))
+        return self
+    def order(self, col, desc=False):
+        self._order = (col, bool(desc))
+        return self
+    def limit(self, n):
+        self._limit = n
+        return self
+    def single(self):
+        self._single = True
+        return self
 
     # -- evaluation
     def _match(self, row: dict) -> bool:
         for kind, col, val in self.filters:
             have = row.get(col)
-            if kind == "eq" and have != val: return False
-            if kind == "neq" and have == val: return False
-            if kind == "in" and have not in val: return False
-            if kind == "lt" and not (have is not None and have < val): return False
-            if kind == "lte" and not (have is not None and have <= val): return False
-            if kind == "ilike" and str(have or "").lower() != str(val).lower().strip("%"): return False
-            if kind == "is" and have != (None if val in ("null", None) else val): return False
+            if kind == "eq" and have != val:
+                return False
+            if kind == "neq" and have == val:
+                return False
+            if kind == "in" and have not in val:
+                return False
+            if kind == "lt" and not (have is not None and have < val):
+                return False
+            if kind == "lte" and not (have is not None and have <= val):
+                return False
+            if kind == "ilike" and str(have or "").lower() != str(val).lower().strip("%"):
+                return False
+            if kind == "is" and have != (None if val in ("null", None) else val):
+                return False
         return True
 
     def execute(self):

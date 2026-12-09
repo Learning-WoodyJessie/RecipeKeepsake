@@ -1,0 +1,24 @@
+# Tool configuration for the Python lint gate. CI blocks merging on `ruff check .`.
+#
+# The rule set is Ruff's classic default set made explicit (E4, E7, E9, F) plus
+# S110 (try-except-pass), so a silent error swallow must at least be marked as
+# deliberate. Formatting and style rules (E1, E2, W) are intentionally not
+# selected and there is no `ruff format` step: this repo is not auto-formatted.
+[tool.ruff]
+# Exactly 0.17.6. Minor Ruff releases add rules and change behaviour, so CI and
+# every local run must use the same version; any other version refuses to run
+# instead of linting with different rules.
+required-version = "==0.17.6"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+extend-select = ["S110"]
+
+[tool.ruff.lint.per-file-ignores]
+# scripts/serve.py loads the project's .env before importing the modules that
+# read environment variables at import time, so imports follow executable code
+# on purpose there.
+"scripts/serve.py" = ["E402"]
+# Standalone helper that receives the repo path as argv[1] and must put it on
+# sys.path (and chdir into it) before it can import scripts.serve.
+"tests/golden/dump_api_surface.py" = ["E402"]

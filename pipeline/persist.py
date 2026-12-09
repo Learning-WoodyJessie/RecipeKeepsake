@@ -9,9 +9,9 @@ from __future__ import annotations
 import logging
 
 from tools.storage import upload_audio, insert_recipe
+from pipeline.models import RecipeData, SavedRecipe
 
 _logger = logging.getLogger(__name__)
-from pipeline.models import RecipeData, SavedRecipe
 
 
 def run_persist(

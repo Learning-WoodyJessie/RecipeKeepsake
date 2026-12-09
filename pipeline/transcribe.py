@@ -8,13 +8,13 @@ from __future__ import annotations
 import logging
 import time
 
-_logger = logging.getLogger(__name__)
-
 from tools.transcribe import transcribe_audio
 from tools.config import load_config
 from prompts.translate_audio import translate_to_english
 from prompts.llm import LLMProvider, OpenAIProvider
 from pipeline.models import TranscriptResult
+
+_logger = logging.getLogger(__name__)
 
 
 def _is_mostly_latin(text: str) -> bool:

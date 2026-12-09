@@ -39,9 +39,12 @@ RECIPE = RecipeData(
 
 
 class Clock:
-    def __init__(self): self.now = datetime(2026, 10, 26, 12, 0, tzinfo=timezone.utc)
-    def __call__(self): return self.now
-    def advance(self, **kw): self.now += timedelta(**kw)
+    def __init__(self):
+        self.now = datetime(2026, 10, 26, 12, 0, tzinfo=timezone.utc)
+    def __call__(self):
+        return self.now
+    def advance(self, **kw):
+        self.now += timedelta(**kw)
 
 
 @dataclass
@@ -116,7 +119,8 @@ def run(world, job):
 
 class TestSuccess:
     def test_the_job_becomes_a_ready_draft_with_every_field_the_review_screen_needs(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         got = run(world, job)
         assert (got["status"], got["stage"], got["error_kind"]) == ("ready", None, None)
         result = got["result"]
@@ -129,7 +133,8 @@ class TestSuccess:
         }
 
     def test_the_stored_recording_is_what_gets_transcribed_in_the_users_language(self, stages):
-        world = build_world(); job = queue(world, language="te")
+        world = build_world()
+        job = queue(world, language="te")
         run(world, job)
         audio, language, path = stages["heard"][0]
         assert (audio, language) == (b"AUDIO-BYTES", "te")
@@ -137,12 +142,14 @@ class TestSuccess:
 
     def test_the_temporary_copy_of_the_recording_is_always_removed(self, stages):
         import os
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         run(world, job)
         assert not os.path.exists(stages["heard"][0][2])
 
     def test_the_transcript_is_safety_checked_before_it_is_structured(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         order = []
         stages["transform"] = lambda t: order.append("transform") or RECIPE
         world.runner.deps = JobDeps(**{**world.runner.deps.__dict__, "moderate": lambda text: order.append(f"moderate:{text}")})
@@ -150,21 +157,24 @@ class TestSuccess:
         assert order == ["moderate:english text", "transform"]
 
     def test_it_reports_which_stage_it_is_in(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         seen = []
         stages["transform"] = lambda t: seen.append(world.store.get(job["id"])["stage"]) or RECIPE
         run(world, job)
         assert seen == ["structuring"]
 
     def test_success_costs_nothing_back(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         run(world, job)
         assert world.refunds == [] and world.alerts == []
 
 
 class TestFailures:
     def _fail_with(self, stages, error):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         stages["transcribe"] = lambda path, language: (_ for _ in ()).throw(error)
         return world, run(world, job)
 
@@ -186,7 +196,8 @@ class TestFailures:
     def test_content_the_safety_check_rejects_keeps_its_own_message_and_cannot_be_retried_as_is(self, stages):
         def reject(text):
             raise HTTPException(status_code=400, detail="This recording can't be saved.")
-        world = build_world(moderate=reject); job = queue(world)
+        world = build_world(moderate=reject)
+        job = queue(world)
         got = run(world, job)
         assert (got["status"], got["error_kind"], got["error_message"]) == ("failed", "rejected", "This recording can't be saved.")
         assert world.refunds == ["u1"] and world.alerts == []
@@ -201,7 +212,8 @@ class TestFailures:
         assert world.db.files["audio"]["a.mp3"] == b"AUDIO-BYTES"
 
     def test_the_refund_is_given_once_however_many_times_the_failure_is_recorded(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         failure = classify_failure(KeyError("x"))
         for _ in range(3):
             world.runner._record_failure(job, failure.kind, failure.message, None)
@@ -214,7 +226,8 @@ class TestFailures:
         assert world.refunds == ["u1", "u1"]
 
     def test_a_missing_recording_fails_the_job_instead_of_hanging_it(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         world.db.files["audio"].clear()
         got = run(world, job)
         assert got["status"] == "failed" and world.refunds == ["u1"]
@@ -222,13 +235,15 @@ class TestFailures:
 
 class TestSafetyAroundTheRun:
     def test_a_job_someone_else_already_claimed_is_left_alone(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         world.store.claim(job["id"])
         asyncio.run(world.runner.run(job["id"]))
         assert stages["heard"] == []
 
     def test_a_job_discarded_while_it_runs_stays_discarded_and_stores_no_draft(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         def discard_mid_flight(path, language):
             world.store.mark_discarded(job["id"], "u1")
             return TRANSCRIPT
@@ -250,7 +265,8 @@ class TestConcurrencyCap:
 
         def slow(path, language):
             with lock:
-                state["now"] += 1; state["peak"] = max(state["peak"], state["now"])
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
             time.sleep(0.08)
             with lock:
                 state["now"] -= 1
@@ -266,13 +282,15 @@ class TestConcurrencyCap:
 
 class TestScheduling:
     def test_without_autostart_scheduling_only_records_the_job(self):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         world.runner.schedule(job["id"])
         assert world.runner.scheduled == [job["id"]]
         assert world.store.get(job["id"])["status"] == "queued"
 
     def test_with_autostart_the_job_runs_without_the_caller_waiting(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         world.runner.autostart = True
 
         async def go():
@@ -284,21 +302,26 @@ class TestScheduling:
 
 class TestRecovery:
     def test_jobs_a_dead_process_left_running_are_queued_again_and_rescheduled(self, stages):
-        world = build_world(); job = queue(world)
-        world.store.claim(job["id"]); world.clock.advance(minutes=11)
+        world = build_world()
+        job = queue(world)
+        world.store.claim(job["id"])
+        world.clock.advance(minutes=11)
         asyncio.run(world.runner.recover(stale_after_seconds=600))
         assert world.store.get(job["id"])["status"] == "queued"
         assert world.runner.scheduled == [job["id"]]
 
     def test_jobs_waiting_in_the_queue_are_rescheduled_too(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         asyncio.run(world.runner.recover(stale_after_seconds=600))
         assert world.runner.scheduled == [job["id"]]
 
     def test_a_job_that_keeps_killing_the_server_is_failed_refunded_and_reported(self, stages):
-        world = build_world(); job = queue(world)
+        world = build_world()
+        job = queue(world)
         for _ in range(MAX_ATTEMPTS):
-            world.store.claim(job["id"]); world.clock.advance(minutes=11)
+            world.store.claim(job["id"])
+            world.clock.advance(minutes=11)
             asyncio.run(world.runner.recover(stale_after_seconds=600))
         got = world.store.get(job["id"])
         assert (got["status"], got["error_kind"]) == ("failed", "internal")
@@ -322,8 +345,10 @@ class TestStartup:
         asyncio.run(go())                                     # must not raise
 
     def test_startup_picks_up_unfinished_work(self, stages):
-        world = build_world(); job = queue(world)
-        world.store.claim(job["id"]); world.clock.advance(minutes=3)
+        world = build_world()
+        job = queue(world)
+        world.store.claim(job["id"])
+        world.clock.advance(minutes=3)
         async def go():
             await world.runner.start()
             await world.runner.stop()
@@ -347,8 +372,9 @@ class TestCleanup:
 
     def test_old_drafts_lose_their_audio_and_row_but_a_saved_memorys_audio_is_kept(self, stages):
         world = build_world()
-        draft = self._finished(world, "draft", "ready"); failed = self._finished(world, "failed", "failed")
-        saved = self._finished(world, "saved", "saved")
+        self._finished(world, "draft", "ready")
+        self._finished(world, "failed", "failed")
+        self._finished(world, "saved", "saved")
         world.clock.advance(days=15)
         asyncio.run(world.runner.purge())
         assert set(world.db.files["audio"]) == {"a.mp3", "saved.mp3"}      # the saved memory still plays
@@ -356,14 +382,16 @@ class TestCleanup:
 
     def test_if_storage_refuses_the_draft_rows_stay_so_the_next_sweep_retries(self, stages):
         world = build_world()
-        draft = self._finished(world, "draft", "ready"); saved = self._finished(world, "saved", "saved")
+        draft = self._finished(world, "draft", "ready")
+        self._finished(world, "saved", "saved")
         world.clock.advance(days=15)
         world.db.fail_buckets.add("audio")
         asyncio.run(world.runner.purge())
         assert [r["id"] for r in world.db.rows(TABLE)] == [draft["id"]]    # saved row (no audio to delete) is gone
 
     def test_recent_drafts_are_untouched(self, stages):
-        world = build_world(); self._finished(world, "draft", "ready")
+        world = build_world()
+        self._finished(world, "draft", "ready")
         world.clock.advance(days=3)
         asyncio.run(world.runner.purge())
         assert len(world.db.rows(TABLE)) == 1
@@ -389,7 +417,8 @@ class TestImageAfterSave:
 
     def test_an_image_failure_never_raises(self):
         world = build_world()
-        def boom(*a, **k): raise RuntimeError("provider down")
+        def boom(*a, **k):
+            raise RuntimeError("provider down")
         world.runner.deps = JobDeps(**{**world.runner.deps.__dict__, "generate_image": boom})
         async def go():
             world.runner.autostart = True

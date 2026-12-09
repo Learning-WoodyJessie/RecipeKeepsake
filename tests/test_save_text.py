@@ -1,7 +1,7 @@
 """
 Tests for POST /save-text endpoint — paste text, Call A translate, save as memory.
 """
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from scripts.serve import app, require_auth
 

@@ -8,7 +8,6 @@ invites, reactions, the profile and usage counters — and the endpoint said
 an in-memory fake of Supabase and assert on the rows and files that REMAIN,
 which is what actually matters to the person who asked to be deleted.
 """
-import os
 from unittest.mock import patch
 
 import pytest
@@ -26,11 +25,21 @@ class FakeQuery:
         self.db, self.table = db, table
         self.op, self.filters, self.payload = "select", [], None
 
-    def select(self, *_a, **_k): self.op = "select"; return self
-    def delete(self): self.op = "delete"; return self
-    def update(self, payload): self.op, self.payload = "update", payload; return self
-    def eq(self, col, val): self.filters.append(("eq", col, val)); return self
-    def in_(self, col, vals): self.filters.append(("in", col, list(vals))); return self
+    def select(self, *_a, **_k):
+        self.op = "select"
+        return self
+    def delete(self):
+        self.op = "delete"
+        return self
+    def update(self, payload):
+        self.op, self.payload = "update", payload
+        return self
+    def eq(self, col, val):
+        self.filters.append(("eq", col, val))
+        return self
+    def in_(self, col, vals):
+        self.filters.append(("in", col, list(vals)))
+        return self
 
     def _match(self, row):
         for kind, col, val in self.filters:
@@ -54,7 +63,8 @@ class FakeQuery:
 
 
 class FakeStorageBucket:
-    def __init__(self, db, name): self.db, self.name = db, name
+    def __init__(self, db, name):
+        self.db, self.name = db, name
 
     def remove(self, names):
         if self.name in self.db.fail_buckets:
@@ -76,9 +86,11 @@ class FakeSB:
             raise RuntimeError("auth down")
         self.deleted_logins.append(uid)
 
-    def table(self, name): return FakeQuery(self, name)
+    def table(self, name):
+        return FakeQuery(self, name)
 
-    def ids(self, table, col="user_id"): return [r.get(col) for r in self.tables.get(table, [])]
+    def ids(self, table, col="user_id"):
+        return [r.get(col) for r in self.tables.get(table, [])]
 
 
 def seed():

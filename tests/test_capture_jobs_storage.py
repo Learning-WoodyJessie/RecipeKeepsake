@@ -24,17 +24,20 @@ def use(monkeypatch):
 
 class TestAudioHelpers:
     def test_download_reads_from_the_private_audio_bucket(self, use):
-        db = use(FakeSupabase()); db.files["audio"] = {"a.mp3": b"bytes"}
+        db = use(FakeSupabase())
+        db.files["audio"] = {"a.mp3": b"bytes"}
         assert storage.download_stored_audio("a.mp3") == b"bytes"
 
     def test_delete_removes_files_and_ignores_an_empty_list(self, use):
-        db = use(FakeSupabase()); db.files["audio"] = {"a.mp3": b"1", "b.mp3": b"2"}
+        db = use(FakeSupabase())
+        db.files["audio"] = {"a.mp3": b"1", "b.mp3": b"2"}
         storage.delete_stored_audio([])
         storage.delete_stored_audio(["a.mp3"])
         assert list(db.files["audio"]) == ["b.mp3"]
 
     def test_delete_raises_when_storage_refuses_so_callers_keep_their_rows(self, use):
-        db = use(FakeSupabase()); db.fail_buckets.add("audio")
+        db = use(FakeSupabase())
+        db.fail_buckets.add("audio")
         with pytest.raises(RuntimeError):
             storage.delete_stored_audio(["a.mp3"])
 
@@ -52,7 +55,7 @@ class TestAttachGeneratedImage:
         assert db.rows("memories")[0]["image_url"] == "http://mine"
 
     def test_an_empty_url_changes_nothing(self, use):
-        db = use(FakeSupabase({"memories": [{"token": "t", "image_url": ""}]}))
+        use(FakeSupabase({"memories": [{"token": "t", "image_url": ""}]}))
         assert storage.attach_generated_image("t", "") is False
 
 
@@ -85,7 +88,8 @@ class TestAccountDeletionRemovesDrafts:
 
     def test_works_before_the_migration_has_been_run(self, use):
         """The deploy that adds this code can land before 006 is run. Deleting accounts must not break."""
-        db = self._db(); db.missing_tables.add(TABLE)
+        db = self._db()
+        db.missing_tables.add(TABLE)
         use(db)
         delete_account("alice")                      # must not raise
         assert db.rows("memories") == []
@@ -94,7 +98,8 @@ class TestAccountDeletionRemovesDrafts:
         assert set(db.files["audio"]) == {"draft1.mp3", "draft2.mp3", "bobs.mp3"}
 
     def test_a_real_failure_reading_the_drafts_stops_the_deletion(self, use):
-        db = self._db(); db.fail_tables.add(TABLE)
+        db = self._db()
+        db.fail_tables.add(TABLE)
         use(db)
         with pytest.raises(AccountDeletionIncomplete):
             delete_account("alice")

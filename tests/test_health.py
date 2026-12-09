@@ -70,7 +70,7 @@ class TestHealthEndpoint:
             patcher.stop()
             serve_logger.removeHandler(handler)
         lines = [json.loads(line) for line in stream.getvalue().splitlines()]
-        failures = [l for l in lines if "event=health_db_failed" in l["event"]]
+        failures = [entry for entry in lines if "event=health_db_failed" in entry["event"]]
         assert len(failures) == 1
         assert "error=Exception" in failures[0]["event"]
         assert self._SECRET_FAILURE in failures[0]["event"]

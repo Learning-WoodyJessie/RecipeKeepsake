@@ -1,9 +1,12 @@
 # Regenerates tests/golden/api_surface_*.json. Usage: python tests/golden/dump_api_surface.py <repo path> > file.json
 # The snapshot pins the request/response contract of every endpoint that existed when background capture was added.
-import json, sys, warnings
+import json
+import sys
+import warnings
 warnings.filterwarnings("ignore")
 sys.path.insert(0, sys.argv[1])
-import os; os.chdir(sys.argv[1])
+import os
+os.chdir(sys.argv[1])
 from scripts.serve import app
 spec = app.openapi()
 out = {}
