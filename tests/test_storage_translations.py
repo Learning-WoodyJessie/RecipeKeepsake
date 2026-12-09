@@ -1,5 +1,5 @@
 from unittest.mock import patch, MagicMock
-from tools.storage import get_cached_translation, cache_translation
+from tools.storage import get_cached_translation
 
 
 def _mock_sb():

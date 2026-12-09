@@ -89,7 +89,6 @@ def _extract_visual_details(
     combined   = step_text + " " + notes_text
 
     # ── Key colour-bearing ingredients ────────────────────────────────────
-    ing_names = [i.get("item", "").lower() for i in (ingredients or [])]
     key_ings  = [
         i.get("item", "")
         for i in (ingredients or [])

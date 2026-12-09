@@ -122,8 +122,7 @@ class TestModerateTranscript:
                 with patch("builtins.__import__", side_effect=lambda n, *a, **k: __import__(n, *a, **k)):
                     pass
         # Simpler: patch the OpenAI class at import-time within the function
-        import importlib, sys
-        import scripts.serve as serve_mod
+        import sys
         mock_oai_cls = MagicMock()
         mock_oai_cls.return_value.moderations.create.return_value = mock_result
         with patch.dict("os.environ", {"OPENAI_API_KEY": "fake-key"}):

@@ -1,4 +1,4 @@
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from scripts.capture import capture, process_recipe
 from pipeline.models import TranscriptResult, RecipeData
 

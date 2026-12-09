@@ -87,7 +87,7 @@ def join_group(group_id: str, user_id: str) -> None:
             "user_id": user_id,
             "role": "contributor",
         }).execute()
-    except Exception:
+    except Exception:  # noqa: S110 — a duplicate membership insert is the already-a-member success case
         pass  # duplicate PK = already a member
 
 

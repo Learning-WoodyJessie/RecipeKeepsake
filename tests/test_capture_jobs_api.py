@@ -41,8 +41,10 @@ class Env:
     availability: object = None
 
 
-def alice(): return {"X-User": "alice"}
-def bob(): return {"X-User": "bob"}
+def alice():
+    return {"X-User": "alice"}
+def bob():
+    return {"X-User": "bob"}
 
 
 @pytest.fixture
@@ -339,8 +341,10 @@ class TestSave:
 class TestRetry:
     def _failed(self, env, kind="provider_busy"):
         job_id = upload(env).json()["job"]["id"]
-        env.store.claim(job_id); env.store.mark_failed(job_id, kind, "msg")
-        env.charges.clear(); env.runner.scheduled.clear()
+        env.store.claim(job_id)
+        env.store.mark_failed(job_id, kind, "msg")
+        env.charges.clear()
+        env.runner.scheduled.clear()
         return job_id
 
     def test_a_failed_job_goes_back_in_the_queue_and_is_charged_again(self, env):

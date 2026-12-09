@@ -11,7 +11,7 @@ Each stage transforms one model into the next:
 Design principle: stages are pure functions — they receive typed input and return
 typed output. HTTP concerns (temp files, multipart forms, auth) live in serve.py only.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass

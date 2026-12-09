@@ -61,7 +61,7 @@ if __name__ == "__main__":
         print("Usage: python -m scripts.capture <audio_path> <audio_url>")
         sys.exit(1)
     result = capture(sys.argv[1], sys.argv[2])
-    print(f"\nRecipe saved!")
+    print("\nRecipe saved!")
     print(f"  ID:    {result.get('id')}")
     print(f"  Dish:  {result.get('dish_name')}")
     print(f"  Token: {result.get('token')}")

@@ -173,7 +173,8 @@ class TestQuotaContext:
 class TestCaptureRefundsOnFailure:
     def test_failed_capture_gives_the_quota_back(self):
         _auth()
-        boom = lambda *a, **k: (_ for _ in ()).throw(Exception(_OPENAI_NO_CREDITS))
+        def boom(*a, **k):
+            raise Exception(_OPENAI_NO_CREDITS)
         with _Stack(_pipeline_patches(transcribe=boom)), \
              patch("scripts.serve.refund_rate_limit_db") as refund, \
              patch("tools.alerts.send_alert"):
@@ -250,7 +251,8 @@ class TestClassifyFailure:
 class TestCaptureErrorResponse:
     def _fail_capture(self, error):
         _auth()
-        boom = lambda *a, **k: (_ for _ in ()).throw(error)
+        def boom(*a, **k):
+            raise error
         with _Stack(_pipeline_patches(transcribe=boom)), \
              patch("scripts.serve.refund_rate_limit_db"), \
              patch("tools.alerts.send_alert") as alert:

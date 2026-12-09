@@ -92,6 +92,7 @@ For code you write or change. Tools check style; these cover what they cannot.
 ```bash
 # Backend (Python 3.11)
 python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/ruff check .               # lint gate; CI blocks merging on it
 python -m pytest tests -q            # offline: tests/conftest.py forces fake keys and blocks the network
 pytest tests/evals -m evals          # live OpenAI calls, costs money: only when the owner asks
 python -m scripts.serve              # http://localhost:8080. Reads the REAL .env (live Supabase/OpenAI): ask first

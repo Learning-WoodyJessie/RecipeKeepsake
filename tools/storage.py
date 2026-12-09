@@ -149,7 +149,7 @@ def _transcode_to_mp3(local_path: str) -> tuple[str, bool]:
         _logger.warning(f'event=transcode_error error={e}')
     try:
         os.unlink(mp3_path)
-    except Exception:
+    except Exception:  # noqa: S110 — best-effort cleanup of the temp mp3 file
         pass
     return local_path, False
 
@@ -184,7 +184,7 @@ def upload_audio(local_path: str, filename: str, user_id: str = "") -> str:
     if mp3_path:
         try:
             os.unlink(mp3_path)
-        except Exception:
+        except Exception:  # noqa: S110 — best-effort cleanup of the temp mp3 file
             pass
 
     # Store just the filename — signed URLs are generated at serve time
@@ -305,14 +305,14 @@ def get_public_memory_view(shortcode: str) -> dict | None:
     recipe = None
     try:
         recipe = get_recipe_by_slug(shortcode)
-    except Exception:
+    except Exception:  # noqa: S110 — an unknown shortcode resolves to None so the caller can 404 without leaking
         pass
     if not recipe:
         prefix = shortcode.split("-")[-1]
         if len(prefix) == 8:
             try:
                 recipe = get_recipe_by_token_prefix(prefix)
-            except Exception:
+            except Exception:  # noqa: S110 — an unknown shortcode resolves to None so the caller can 404 without leaking
                 pass
     if not recipe:
         return None
@@ -376,8 +376,8 @@ def _enrich_content_titles(recipes: list, sb) -> None:
         for r in recipes:
             if r["token"] in title_map:
                 r["content_title"] = title_map[r["token"]]
-    except Exception:
-        pass  # non-fatal: card falls back to bowl without letter
+    except Exception:  # noqa: S110 — non-fatal: the card falls back to the bowl without a letter
+        pass
 
 
 def get_cached_translation(token: str, lang: str) -> dict | None:

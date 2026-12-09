@@ -502,7 +502,7 @@ async def decode_auth_user(creds: HTTPAuthorizationCredentials) -> dict:
             import jwt as pyjwt
             payload = pyjwt.decode(token, jwt_secret, algorithms=["HS256"])
             return payload
-        except Exception:
+        except Exception:  # noqa: S110 — a JWT that fails local verification falls through to the Supabase check
             pass
 
     if not supabase_url:
@@ -656,7 +656,7 @@ class _SpaMiddleware(BaseHTTPMiddleware):
                             name = group.get("name", "")
                             og_title = f"Join {name} on Echoes of Home"
                             og_desc = f"You've been invited to the {name} family memory group. Tap to listen to voices, recipes, and stories shared by your family."
-                    except Exception:
+                    except Exception:  # noqa: S110 — an unresolvable invite still gets the generic preview card
                         pass
                 return HTMLResponse(content=_og_html(og_title, og_desc, og_image, canonical))
 
@@ -847,14 +847,14 @@ async def memory_shortcode_redirect(shortcode: str, request: Request):
     recipe = None
     try:
         recipe = get_recipe_by_slug(shortcode)
-    except Exception:
+    except Exception:  # noqa: S110 — a failed slug lookup falls through to the token-prefix lookup
         pass
     if not recipe:
         prefix = shortcode.split("-")[-1]
         if len(prefix) == 8:
             try:
                 recipe = get_recipe_by_token_prefix(prefix)
-            except Exception:
+            except Exception:  # noqa: S110 — an unresolvable shortcode just redirects to /recipes below
                 pass
 
     if not recipe:
@@ -1116,7 +1116,7 @@ async def capture_endpoint(audio: UploadFile = File(...), language: str = Form("
     finally:
         try:
             os.unlink(tmp_path)
-        except Exception:
+        except Exception:  # noqa: S110 — temp-file cleanup must not mask the response
             pass
 
 
@@ -1178,7 +1178,7 @@ async def capture_process_endpoint(
     finally:
         try:
             os.unlink(tmp_path)
-        except Exception:
+        except Exception:  # noqa: S110 — temp-file cleanup must not mask the response
             pass
 
 
@@ -1255,7 +1255,7 @@ async def capture_save_endpoint(
     finally:
         try:
             os.unlink(tmp_path)
-        except Exception:
+        except Exception:  # noqa: S110 — temp-file cleanup must not mask the response
             pass
 
 
@@ -1359,7 +1359,7 @@ async def save_audio_endpoint(
         if tmp_path:
             try:
                 os.unlink(tmp_path)
-            except Exception:
+            except Exception:  # noqa: S110 — temp-file cleanup must not mask the response
                 pass
 
 
@@ -1407,8 +1407,8 @@ async def _save_text(body: SaveTextRequest, user_id: str):
     english = ""
     try:
         english = await run_in_threadpool(_translate)
-    except Exception:
-        pass    # the English translation is optional; the memory is still saved
+    except Exception:  # noqa: S110 — the English translation is optional; the memory is still saved
+        pass
 
     try:
         row = await run_in_threadpool(insert_recipe, {

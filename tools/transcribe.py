@@ -290,13 +290,11 @@ def transcribe_audio(audio_path: str, language: str = "auto") -> str:
         prompt = _PROMPT_AUTO.format(glossary=glossary)
 
     # 1. Primary: gemini-2.5-flash
-    primary_error: Exception | None = None
     try:
         result = _gemini_transcribe(audio_path, _MODEL_PRIMARY, prompt)
         _logger.info("event=transcribe_model model=gemini-2.5-flash")
         return result
     except Exception as e:
-        primary_error = e
         _logger.warning(f"event=transcribe_fallback model={_MODEL_PRIMARY} error={type(e).__name__}: {e}")
 
     # 2. Fallback: gemini-2.0-flash
