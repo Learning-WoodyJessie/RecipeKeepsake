@@ -221,12 +221,13 @@ class TestNoSpeechGuard:
         assert result == ""
 
     def test_no_speech_marker_is_terminal(self):
-        """A no-speech verdict ends the chain: Whisper is not called for a second opinion."""
+        """The first model's no-speech verdict ends the chain: no second Gemini call, no Whisper call."""
         mock_client = _make_gemini_mock("NO_SPEECH")
         with patch("tools.transcribe.genai.Client", return_value=mock_client), \
              patch("tools.transcribe.OpenAI") as mock_openai:
             result = transcribe_audio("test.m4a")
         assert result == ""
+        mock_client.models.generate_content.assert_called_once()
         mock_openai.assert_not_called()
 
     def test_gemini_empty_response_still_falls_back(self):
