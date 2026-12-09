@@ -153,3 +153,63 @@ class TestSaveAudioTranscription:
             mock_rt.assert_not_called()
         finally:
             app.dependency_overrides.clear()
+
+    def test_no_speech_empty_transcript_still_saves(self):
+        """A no-speech recording saves with an empty transcript — no invented words."""
+        app.dependency_overrides[require_auth] = lambda: _DUMMY_USER
+        inserted_rows = []
+
+        def capture_insert(row):
+            inserted_rows.append(row)
+            return {**row, "id": "abc", "token": "tok"}
+
+        try:
+            mock_transcript = MagicMock()
+            mock_transcript.raw = ""
+            mock_transcript.english = ""
+
+            with patch("scripts.serve.run_transcribe", return_value=mock_transcript), \
+                 patch("scripts.serve.check_rate_limit_db", return_value=0), \
+                 patch("tools.storage.upload_audio"), \
+                 patch("tools.storage.insert_recipe", side_effect=capture_insert), \
+                 patch("tools.storage._sign_audio", return_value="https://signed.url/audio.mp3"), \
+                 patch("tools.storage._client"):
+                response = _client.post(
+                    "/save-audio",
+                    files={"audio": ("test.mp3", io.BytesIO(_MP3_MAGIC), "audio/mpeg")},
+                    data={"title": "Lullaby", "memory_type": "song"},
+                )
+
+            assert response.status_code == 200
+            assert inserted_rows[0]["transcript_raw"] == ""
+            assert inserted_rows[0]["transcript_english"] == ""
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_transcription_failure_still_saves_with_empty_transcript(self):
+        """When run_transcribe raises, the memory still saves with empty transcripts."""
+        app.dependency_overrides[require_auth] = lambda: _DUMMY_USER
+        inserted_rows = []
+
+        def capture_insert(row):
+            inserted_rows.append(row)
+            return {**row, "id": "abc", "token": "tok"}
+
+        try:
+            with patch("scripts.serve.run_transcribe", side_effect=RuntimeError("transcription down")), \
+                 patch("scripts.serve.check_rate_limit_db", return_value=0), \
+                 patch("tools.storage.upload_audio"), \
+                 patch("tools.storage.insert_recipe", side_effect=capture_insert), \
+                 patch("tools.storage._sign_audio", return_value="https://signed.url/audio.mp3"), \
+                 patch("tools.storage._client"):
+                response = _client.post(
+                    "/save-audio",
+                    files={"audio": ("test.mp3", io.BytesIO(_MP3_MAGIC), "audio/mpeg")},
+                    data={"title": "Lullaby", "memory_type": "song"},
+                )
+
+            assert response.status_code == 200
+            assert inserted_rows[0]["transcript_raw"] == ""
+            assert inserted_rows[0]["transcript_english"] == ""
+        finally:
+            app.dependency_overrides.clear()

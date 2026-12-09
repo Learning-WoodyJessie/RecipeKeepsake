@@ -1,7 +1,13 @@
 import os
 import pytest
 from unittest.mock import patch, MagicMock, mock_open
-from tools.transcribe import transcribe_audio, _strip_hallucination_loops, _collapse_ngram_runs, _MAX_CONSECUTIVE_REPEATS
+from tools.transcribe import (
+    transcribe_audio,
+    _strip_hallucination_loops,
+    _collapse_ngram_runs,
+    _MAX_CONSECUTIVE_REPEATS,
+    _WHISPER_NO_SPEECH_THRESHOLD,
+)
 
 
 def _make_gemini_mock(transcript_text: str):
@@ -19,6 +25,27 @@ def _make_gemini_mock(transcript_text: str):
     mock_client.files.get.return_value = active_file
     mock_client.models.generate_content.return_value = mock_response
     return mock_client
+
+
+def _make_whisper_mock(text: str, no_speech_probs: list[float]):
+    """Build a minimal OpenAI client mock returning a verbose_json transcription."""
+    segments = [MagicMock(no_speech_prob=p) for p in no_speech_probs]
+    response = MagicMock()
+    response.text = text
+    response.segments = segments
+    client = MagicMock()
+    client.audio.transcriptions.create.return_value = response
+    return client
+
+
+def _transcribe_with_whisper_only(whisper_client):
+    """transcribe_audio() with both Gemini models failing, so only Whisper answers."""
+    failing_gemini = MagicMock()
+    failing_gemini.files.upload.side_effect = RuntimeError("gemini unavailable")
+    with patch("tools.transcribe.genai.Client", return_value=failing_gemini), \
+         patch("tools.transcribe.OpenAI", return_value=whisper_client), \
+         patch("builtins.open", mock_open(read_data=b"audio")):
+        return transcribe_audio("test.m4a")
 
 
 class TestTranscribeAudio:
@@ -176,3 +203,115 @@ class TestStripHallucinationLoops:
         assert result.count("X") == 1
         assert result.count("Y") == 1
         assert "Z" in result
+
+
+class TestNoSpeechGuard:
+    """Audio with no intelligible speech yields an empty transcript, never invented words."""
+
+    @pytest.fixture(autouse=True)
+    def _set_api_keys(self, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+
+    def test_gemini_no_speech_marker_returns_empty_transcript(self):
+        """Gemini's NO_SPEECH marker becomes an empty transcript instead of stored text."""
+        mock_client = _make_gemini_mock("NO_SPEECH")
+        with patch("tools.transcribe.genai.Client", return_value=mock_client):
+            result = transcribe_audio("test.m4a")
+        assert result == ""
+
+    def test_no_speech_marker_is_terminal(self):
+        """The first model's no-speech verdict ends the chain: no second Gemini call, no Whisper call."""
+        mock_client = _make_gemini_mock("NO_SPEECH")
+        with patch("tools.transcribe.genai.Client", return_value=mock_client), \
+             patch("tools.transcribe.OpenAI") as mock_openai:
+            result = transcribe_audio("test.m4a")
+        assert result == ""
+        mock_client.models.generate_content.assert_called_once()
+        mock_openai.assert_not_called()
+
+    def test_gemini_empty_response_still_falls_back(self):
+        """An empty Gemini response is still a failure — the fallback chain runs."""
+        empty_client = _make_gemini_mock("")
+        whisper_client = _make_whisper_mock("whisper text", [0.0])
+        with patch("tools.transcribe.genai.Client", return_value=empty_client), \
+             patch("builtins.open", mock_open(read_data=b"audio")), \
+             patch("tools.transcribe.OpenAI", return_value=whisper_client):
+            result = transcribe_audio("test.m4a")
+        assert result == "whisper text"
+
+    def test_whisper_no_speech_prob_just_below_threshold_keeps_transcript(self):
+        """no_speech_prob just under the threshold keeps the transcript."""
+        client = _make_whisper_mock("ఉప్పు వేయాలి", [_WHISPER_NO_SPEECH_THRESHOLD - 0.01])
+        assert _transcribe_with_whisper_only(client) == "ఉప్పు వేయాలి"
+
+    def test_whisper_no_speech_prob_at_threshold_is_no_speech(self):
+        """no_speech_prob exactly at the threshold counts as no speech."""
+        client = _make_whisper_mock("ఉప్పు వేయాలి", [_WHISPER_NO_SPEECH_THRESHOLD])
+        assert _transcribe_with_whisper_only(client) == ""
+
+    def test_whisper_no_speech_prob_above_threshold_is_no_speech(self):
+        """no_speech_prob above the threshold counts as no speech."""
+        client = _make_whisper_mock("ఉప్పు వేయాలి", [_WHISPER_NO_SPEECH_THRESHOLD + 0.01])
+        assert _transcribe_with_whisper_only(client) == ""
+
+    def test_whisper_transcript_kept_when_any_segment_has_speech(self):
+        """One speaking segment keeps the whole transcript — quiet speech and singing stay."""
+        client = _make_whisper_mock("వంట పాట", [_WHISPER_NO_SPEECH_THRESHOLD + 0.05, 0.02])
+        assert _transcribe_with_whisper_only(client) == "వంట పాట"
+
+    def test_whisper_without_segments_keeps_transcript(self):
+        """A verbose response with no segments falls back to the plain text."""
+        client = _make_whisper_mock("some words", [])
+        assert _transcribe_with_whisper_only(client) == "some words"
+
+    def test_spoken_words_no_speech_are_kept(self):
+        """Spoken words 'no speech' are a transcript — the marker match is case-sensitive."""
+        mock_client = _make_gemini_mock("no speech")
+        with patch("tools.transcribe.genai.Client", return_value=mock_client):
+            result = transcribe_audio("test.m4a")
+        assert result == "no speech"
+
+    def test_quoted_spoken_words_no_speech_are_kept(self):
+        """Even in quotes, spoken words 'no speech' are a transcript, not the marker."""
+        mock_client = _make_gemini_mock('"no speech"')
+        with patch("tools.transcribe.genai.Client", return_value=mock_client):
+            result = transcribe_audio("test.m4a")
+        assert result == '"no speech"'
+
+    @pytest.mark.parametrize("decorated", [
+        "NO_SPEECH.",
+        '"NO_SPEECH"',
+        "'NO_SPEECH'",
+        "`NO_SPEECH`",
+        "**NO_SPEECH**",
+        '"NO_SPEECH."',
+        "(NO_SPEECH)",
+        "[NO_SPEECH]",
+        "NO_SPEECH…",
+        "```\nNO_SPEECH\n```",
+    ])
+    def test_decorated_no_speech_marker_is_no_speech(self, decorated):
+        """The marker wrapped in punctuation, quotes or backticks is still a no-speech verdict."""
+        mock_client = _make_gemini_mock(decorated)
+        with patch("tools.transcribe.genai.Client", return_value=mock_client):
+            result = transcribe_audio("test.m4a")
+        assert result == ""
+
+    def test_real_speech_transcript_unchanged(self):
+        """Real Telugu speech with code-switched English words passes through untouched."""
+        text = "కొంచెం ఉప్పు వేయాలి then add jaggery"
+        mock_client = _make_gemini_mock(text)
+        with patch("tools.transcribe.genai.Client", return_value=mock_client):
+            result = transcribe_audio("test.m4a")
+        assert result == text
+
+    @pytest.mark.parametrize("language", ["te", "en", "auto"])
+    def test_prompt_asks_for_no_speech_marker(self, language):
+        """Every transcription prompt asks for the NO_SPEECH marker on non-speech audio."""
+        mock_client = _make_gemini_mock("irrelevant")
+        with patch("tools.transcribe.genai.Client", return_value=mock_client):
+            transcribe_audio("test.m4a", language=language)
+        contents = mock_client.models.generate_content.call_args[1]["contents"]
+        assert "NO_SPEECH" in contents[0]
+        assert "singing" in contents[0].lower()

@@ -2,6 +2,8 @@
 Stage 2: TranscriptResult → RecipeData.
 
 Calls LLM Call B to extract structured recipe fields from the English translation.
+An empty raw transcript (no speech detected) skips Call B entirely — structuring
+nothing would only fabricate recipe content.
 image_url is left empty here — the HTTP layer populates it after this stage.
 """
 from __future__ import annotations
@@ -28,7 +30,23 @@ def run_transform(transcript: TranscriptResult, provider: LLMProvider | None = N
 
     Returns:
         RecipeData with all fields populated. image_url is "" — set by caller.
+        An empty raw transcript (no speech) returns empty recipe fields without
+        calling the structuring LLM.
     """
+    if not transcript.raw.strip():
+        # Structuring an empty transcript can only invent ingredients and
+        # steps. Return the empty transcript unchanged.
+        _logger.info("event=structure_skipped reason=no_speech")
+        return RecipeData(
+            title="",
+            ingredients=[],
+            steps=[],
+            cook_notes="",
+            review_flags=[],
+            transcript_raw=transcript.raw,
+            transcript_english=transcript.english,
+        )
+
     if provider is None:
         config = load_config()
         model = config["llm"].get("structure_model", config["llm"]["model"])
