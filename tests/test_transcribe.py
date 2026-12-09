@@ -266,11 +266,33 @@ class TestNoSpeechGuard:
         assert _transcribe_with_whisper_only(client) == "some words"
 
     def test_spoken_words_no_speech_are_kept(self):
-        """Spoken words 'no speech' are a transcript — the marker match is exact and case-sensitive."""
+        """Spoken words 'no speech' are a transcript — the marker match is case-sensitive."""
         mock_client = _make_gemini_mock("no speech")
         with patch("tools.transcribe.genai.Client", return_value=mock_client):
             result = transcribe_audio("test.m4a")
         assert result == "no speech"
+
+    def test_quoted_spoken_words_no_speech_are_kept(self):
+        """Even in quotes, spoken words 'no speech' are a transcript, not the marker."""
+        mock_client = _make_gemini_mock('"no speech"')
+        with patch("tools.transcribe.genai.Client", return_value=mock_client):
+            result = transcribe_audio("test.m4a")
+        assert result == '"no speech"'
+
+    @pytest.mark.parametrize("decorated", [
+        "NO_SPEECH.",
+        '"NO_SPEECH"',
+        "'NO_SPEECH'",
+        "`NO_SPEECH`",
+        "**NO_SPEECH**",
+        '"NO_SPEECH."',
+    ])
+    def test_decorated_no_speech_marker_is_no_speech(self, decorated):
+        """The marker wrapped in punctuation, quotes or backticks is still a no-speech verdict."""
+        mock_client = _make_gemini_mock(decorated)
+        with patch("tools.transcribe.genai.Client", return_value=mock_client):
+            result = transcribe_audio("test.m4a")
+        assert result == ""
 
     def test_real_speech_transcript_unchanged(self):
         """Real Telugu speech with code-switched English words passes through untouched."""
