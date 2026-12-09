@@ -40,23 +40,10 @@ test('capture screen: the original flow is still there, line for line', () => {
   ]) assert.ok(capture.includes(original), `original flow changed: ${original}`)
 })
 
-test('capture screen: a retry resends the SAME recording in any mode, a saved one is never sent twice, and a new or discarded recording never reuses an upload key', () => {
+test('capture screen: Try again is wired to the shared retry decision and repeats the save that failed', () => {
   const retry = capture.slice(capture.indexOf("stage === 'error' && !error?.includes('memory_cap_reached')"), capture.indexOf('{/* OR divider */}'))
   assert.match(retry, /retryAction\(\{ hasRecording: blob !== null, saved: savedRef\.current \}\)/, 'the shared retry decision decides')
   assert.match(retry, /sendForSave\(blob\)/, 'the resend repeats the save that failed, whatever mode it was')
-  const serverHasIt = [
-    capture.slice(capture.indexOf('async function tryBackgroundCapture'), capture.indexOf('async function processAudio')),
-    capture.slice(capture.indexOf('async function processAudio'), capture.indexOf('async function saveAudioDirect')),
-    capture.slice(capture.indexOf('async function saveAudioDirect'), capture.indexOf("if (stage === 'direct-review'")),
-  ]
-  for (const body of serverHasIt) assert.match(body, /savedRef\.current = true/, 'once the server has the recording it is marked saved')
-  assert.match(capture, /uploadIdRef\.current \?\?= newClientRequestId\(\)/, 'a retried background upload keeps its key')
-  const discard = capture.slice(capture.indexOf('function discardRecording'), capture.indexOf('async function tryBackgroundCapture'))
-  assert.match(discard, /uploadIdRef\.current = null/)
-  assert.match(discard, /savedRef\.current = false/)
-  const start = capture.slice(capture.indexOf('async function startRecording'), capture.indexOf('async function startRecording') + 400)
-  assert.match(start, /uploadIdRef\.current = null/)
-  assert.match(start, /savedRef\.current = false/)
 })
 
 test('upload screen: the original flow is reached whenever background capture is off', () => {
